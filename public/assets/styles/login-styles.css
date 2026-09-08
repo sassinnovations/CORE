@@ -1,0 +1,73 @@
+@import "@/assets/styles/variables.css";
+.login-class,
+.image {
+    min-height: 100vh;
+}
+.login-class img.logo-login{
+    width:160px;
+}
+.bg-image-login {
+    background-image: url('@/assets/integration-img-icons/login_image2.png');
+}
+.bg-image-forgot-pwd {
+    background-image: url('@/assets/integration-img-icons/reset_password.png');
+}
+.password-config{
+    width:30%;
+    position: absolute;
+    left: 20%;
+    top: 20%;
+    box-shadow: 0px 0px 5px 5px chocolate;
+    background-color: turquoise;
+    padding: 10px 5px;
+}
+.bg-info{
+/* UI Properties */
+    background-color: var(--blue-primary) !important;
+    opacity: 1;
+    /* background-size: cover; */
+    background-repeat: no-repeat;
+    background-size: 100%;
+    background-position: center center;
+}
+.text-muted{
+    color:var(--gray-primary) !important
+}
+.w-subtitle-330{
+    width: 330px;
+}
+.text-danger{
+    color: var(--invalid-danger-color) !important;
+    font-family: 'Raleway-Medium';
+    font-size: 12px !important;
+    margin: 5px 9px;
+}
+#login-form input.form-control{
+    height:38px;
+    border: 1px solid var(--input-border-color);;
+}
+#login-form input.form-control:focus{
+    border-color: var(--input-focus-color);
+}
+.text-primary-custom{
+    color: var(--input-focus-color) !important;
+}
+/* Register user */
+.register-column .login-class{
+    min-height: auto;
+background: var(--white-color) 0% 0% no-repeat padding-box;
+box-shadow: 0px 2px 16px var(--gray-border-shadow);
+border-radius: 5px;
+}
+.register-user .form-group input{
+    height: 44px;
+background-color: var(--white-color);
+border: 1px solid var(--input-border-color);
+border-radius: 5px;
+}
+@media (min-width: 992px) {
+    .register-column .login-class{
+        width:600px;
+        margin: 0 auto  ;
+    }
+  }
