@@ -11,7 +11,7 @@
                     <div class="container">
                         <div class="row">
                             <div class="col-lg-12 col-xl-9 mx-auto">
-                                <img src="@/assets/newIcons/dexa-logo.png" alt="logo" class="mb-5 logo-login" />
+                                <img src="@/assets/newIcons/core-logo.jpeg" alt="logo" class="mb-5 logo-login" />
                                 <h5 class="exo-bold">
                                     {{!state.forgotPasswordSent ? pageData.title : pageData.otpTitle}}
                                 </h5>

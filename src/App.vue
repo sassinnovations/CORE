@@ -36,13 +36,8 @@ onBeforeUnmount(() => {
 })
 
 function updateFavicon() {
-  const darkMode = window.matchMedia('(prefers-color-scheme: dark)').matches;
   const favicon = document.getElementById('favicon');
-  if (darkMode) {
-    favicon.href = '/assets/newIcons/favicon-white-bg.png';
-  } else {
-    favicon.href = '/assets/newIcons/favicon-blue-bg.png';
-  }
+  favicon.href = '/assets/newIcons/core-logo.jpeg';
 }
 
 // Initial check

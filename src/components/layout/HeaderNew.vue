@@ -4,7 +4,7 @@
         <div class=" col-3 brand_logo " :class="[isSideBarHide ? 'brand_logo_w' : '']" style="padding: 0px 26px;">
           <a class="col-md-3 col-lg-2 me-0 px-2 fs-6" href="#" :style="{'display':isSideBarHide ? 'none' : null}">
               <!-- <img class="archents_logo" alt="Archents logo" src="@/assets/images/archents_intergration_logo.png"> -->
-              <img class="archents_logo" alt="Archents logo" src="@/assets/newIcons/dexa-logo.png">
+              <img class="archents_logo" alt="Archents logo" src="@/assets/newIcons/core-logo.jpeg">
           </a>  
         </div>
         <div class= "col-9 actionIconsdiv" style="padding: 0px 20px;">
