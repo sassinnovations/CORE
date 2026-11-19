@@ -104,6 +104,12 @@ const routes = [
                 component:()=>import('@/components/sidemenu/DynamicMapping.vue')
             },
             {
+                path:'/new-mapping',
+                name:"NewMapping",
+                meta: { requiresAuth: true },
+                component:()=>import('@/components/sidemenu/newMapping/NewMapping.vue')
+            },
+            {
                 path:'/profile',
                 name:"Profile Info",
                 component:()=>import('@/components/sidemenu/MyProfile.vue')
@@ -194,6 +200,18 @@ function hasAccessToRoute(route, userInfo) {
       }
     const routeName = route.name;
     const userScreens = userInfo.screens;
+
+    if (route.path === '/new-mapping') {
+      const access = (userScreens || {}).mappings;
+      const allowed = typeof access === 'string'
+        ? access !== 'NA'
+        : !!(access && typeof access === 'object' && Object.keys(access).length > 0);
+      if (!allowed) {
+        console.error(`Access denied to New Mapping for user ${userInfo.username}`);
+        return false;
+      }
+      return true;
+    }
   
     if (route.params && route.params.processName) {
         const processName = route.params.processName;

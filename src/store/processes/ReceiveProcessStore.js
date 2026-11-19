@@ -1,11 +1,13 @@
 import { defineStore } from 'pinia'
 import axios from 'axios'
 import { logEvent } from '@/utils/LogsUtilities';
+import { putObject, storageKeys } from '@/services/storage/s3Storage';
 export const useReceiveProcessStore = defineStore('ReceiveProcessStore', {
   state: () => ({
     baseColumns: [
       { title: 'Rule ID', value: 'ruleId', width: '', style: "text-wrap: nowrap" },
       { title: 'Connection Name', value: 'connection_Name', width: '', style: "text-wrap: nowrap" },
+      { title: 'Partner', value: 'PartnerName', width: '', style: "text-wrap: nowrap" },
       { title: 'File Pattern', value: 'filePattern', width: '', style: "text-wrap: nowrap" },
       { title: 'Protocol Type', value: 'protocolType', width: '', style: "text-wrap: nowrap" },
       { title: 'URL', value: 'url', width: '', style: "text-wrap: nowrap" },
@@ -25,7 +27,7 @@ export const useReceiveProcessStore = defineStore('ReceiveProcessStore', {
     ],
     as2OrgColumns: [
       { title: 'Rule ID', value: 'ruleId', width: '', style: "text-wrap: nowrap" },
-      // { title: 'Partner', value: 'PartnerName', width: '', style: "text-wrap: nowrap" },
+      { title: 'Partner', value: 'PartnerName', width: '', style: "text-wrap: nowrap" },
       { title: 'AS2 Identifier', value: 'AS2Identifier', style: 'text-wrap: nowrap' },
       { title: 'AS2 URL', value: 'as2Url', style: 'text-wrap: nowrap' },
       { title: 'AS2 Port', value: 'as2_PORT', style: 'text-wrap: nowrap' },
@@ -129,6 +131,8 @@ export const useReceiveProcessStore = defineStore('ReceiveProcessStore', {
           protocolType:newItem.protocolType.toLowerCase(),
             [protocolType]: {
             connection_Name: newItem.PartnerName,
+            PartnerName: newItem.linkedPartnerName || '',
+            partner_GSId: newItem.partner_GSId || '',
             URL: newItem.url,
             port: newItem.port,
             userName: newItem.userName,
@@ -156,6 +160,8 @@ export const useReceiveProcessStore = defineStore('ReceiveProcessStore', {
           protocolType:newItem.protocolType.toLowerCase(),
           [protocolType]: {
             connection_Name: newItem.PartnerName,
+            PartnerName: newItem.linkedPartnerName || '',
+            partner_GSId: newItem.partner_GSId || '',
             filePattern: newItem.filePattern,
             URL: newItem.url,
             port: newItem.port,
@@ -188,24 +194,16 @@ export const useReceiveProcessStore = defineStore('ReceiveProcessStore', {
         const isAs2 = newItem.protocolType?.toLowerCase() === 'as2';
         const hasCertFiles = newItem.partnerCertPath || newItem.orgPrivateCertPath || newItem.orgPublicCertPath;
         if (isAs2 && hasCertFiles) {
-        // 1. Get blob access token
-        const BlobTokenUrlRes = await axios.get(process.env.VUE_APP_RETRIEVE_MICROSOFT_BLOB_TOKEN);
-        console.log(BlobTokenUrlRes.data.token, 'blob-tokenAPI res');
-
-        const token = BlobTokenUrlRes.data.token;
-
-        // 2. Upload partnerCertPath file (if exists)
         if (newItem.partnerCertPath) {
-          await this.uploadFileToBlob(newItem.partnerCertPath, token, 'partner-as2-cer');
+          await this.uploadFileToBlob(newItem.partnerCertPath, 'partner-as2-cer');
         }
 
-        // 3. Upload orgPrivateCertPath and orgPublicCertPath files (if they exist)
         if (newItem.orgPrivateCertPath) {
-          await this.uploadFileToBlob(newItem.orgPrivateCertPath, token, 'org-as2-cer');
+          await this.uploadFileToBlob(newItem.orgPrivateCertPath, 'org-as2-cer');
         }
 
         if (newItem.orgPublicCertPath) {
-          await this.uploadFileToBlob(newItem.orgPublicCertPath, token, 'org-as2-cer');
+          await this.uploadFileToBlob(newItem.orgPublicCertPath, 'org-as2-cer');
         }}
         let apiUrl = `${process.env.VUE_APP_RECEIVE_RULE_NEW_URL}`; // default url
 
@@ -249,21 +247,11 @@ export const useReceiveProcessStore = defineStore('ReceiveProcessStore', {
         this.dataLoading = false; 
       }
     },
-    async uploadFileToBlob(file, token, containerName) {
-      const baseUrl = `https://archentsstoragedev.blob.core.windows.net/mirth-input/${containerName}/`;
+    async uploadFileToBlob(file, containerName) {
       const fileName = file.name;
-      const url = `${baseUrl}${fileName}`;
-
       try {
-        const uploadRes = await axios.put(url, file, {
-          headers: {
-            Authorization: `${token}`,
-            'x-ms-version': '2023-01-03',
-            'x-ms-blob-type': 'BlockBlob',
-          },
-        });
-        console.log(`File ${fileName} uploaded to ${containerName}:`, uploadRes.status);
-        if (uploadRes.status !== 201) throw new Error(`Upload failed for ${fileName}`);
+        await putObject(storageKeys.certificate(containerName, fileName), file, file.type || 'application/octet-stream');
+        console.log(`File ${fileName} uploaded to ${containerName}`);
       } catch (error) {
         console.error(`Error uploading ${fileName} to ${containerName}:`, error);
         throw error;
@@ -360,19 +348,16 @@ debugger;
   // Upload new files to Blob only if they are File objects
   try {
     if (isAs2 && (partnerCertFile || orgPrivateCertFile || orgPublicCertFile)) {
-      const BlobTokenUrlRes = await axios.get(process.env.VUE_APP_RETRIEVE_MICROSOFT_BLOB_TOKEN);
-      const token = BlobTokenUrlRes.data.token;
-
       if (partnerCertFile) {
-        await this.uploadFileToBlob(partnerCertFile, token, 'partner-as2-cer');
+        await this.uploadFileToBlob(partnerCertFile, 'partner-as2-cer');
       }
 
       if (orgPrivateCertFile) {
-        await this.uploadFileToBlob(orgPrivateCertFile, token, 'org-as2-cer');
+        await this.uploadFileToBlob(orgPrivateCertFile, 'org-as2-cer');
       }
 
       if (orgPublicCertFile) {
-        await this.uploadFileToBlob(orgPublicCertFile, token, 'org-as2-cer');
+        await this.uploadFileToBlob(orgPublicCertFile, 'org-as2-cer');
       }
     }
 let reqObj;
@@ -383,6 +368,8 @@ let reqObj;
       [protocolType]: {
         RuleId: updatedItem.ruleId,
         Connection_Name: updatedItem.connection_Name,
+        PartnerName: updatedItem.linkedPartnerName || '',
+        partner_GSId: updatedItem.partner_GSId || '',
         filePattern: updatedItem.filePattern,
         URL: updatedItem.url,
         port: updatedItem.port,
@@ -415,6 +402,8 @@ let reqObj;
       [protocolType]: {
         RuleId: updatedItem.ruleId,
         Connection_Name: updatedItem.connection_Name,
+        PartnerName: updatedItem.linkedPartnerName || '',
+        partner_GSId: updatedItem.partner_GSId || '',
         filePattern: updatedItem.filePattern,
         URL: updatedItem.url,
         port: updatedItem.port,
@@ -628,24 +617,16 @@ let reqObj;
         const isAs2 = newItem.protocolType?.toLowerCase() === 'as2';
         const hasCertFiles = newItem.partnerCertPath || newItem.orgPrivateCertPath || newItem.orgPublicCertPath;
         if (isAs2 && hasCertFiles) {
-        // 1. Get blob access token
-        const BlobTokenUrlRes = await axios.get(process.env.VUE_APP_RETRIEVE_MICROSOFT_BLOB_TOKEN);
-        console.log(BlobTokenUrlRes.data.token, 'blob-tokenAPI res');
-
-        const token = BlobTokenUrlRes.data.token;
-
-        // 2. Upload partnerCertPath file (if exists)
         if (newItem.partnerCertPath) {
-          await this.uploadFileToBlob(newItem.partnerCertPath, token, 'partner-as2-cer');
+          await this.uploadFileToBlob(newItem.partnerCertPath, 'partner-as2-cer');
         }
 
-        // 3. Upload orgPrivateCertPath and orgPublicCertPath files (if they exist)
         if (newItem.orgPrivateCertPath) {
-          await this.uploadFileToBlob(newItem.orgPrivateCertPath, token, 'org-as2-cer');
+          await this.uploadFileToBlob(newItem.orgPrivateCertPath, 'org-as2-cer');
         }
 
         if (newItem.orgPublicCertPath) {
-          await this.uploadFileToBlob(newItem.orgPublicCertPath, token, 'org-as2-cer');
+          await this.uploadFileToBlob(newItem.orgPublicCertPath, 'org-as2-cer');
         }}
         let apiUrl = `${process.env.VUE_APP_RECEIVE_RULE_NEW_URL}`; // default url
 

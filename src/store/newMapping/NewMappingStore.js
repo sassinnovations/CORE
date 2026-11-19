@@ -1,0 +1,324 @@
+import { defineStore } from 'pinia';
+import { parseDefinitionFile, fileBaseName } from '@/services/mapping/schemaParserService';
+import { createMapping, editorBinding, findNode, reconcileMappings } from '@/services/mapping/mappingService';
+import {
+  applyParsedDefinition,
+  attachDefaultSchema,
+  bindDefaultSchema,
+  clearDefinition,
+  definitionFromParse,
+  emptyDefaultSchema,
+  emptyDefinition,
+  emptySession,
+  hydrateSession,
+  sessionPayload
+} from '@/services/mapping/sessionState';
+import {
+  deleteSavedMapping,
+  getSavedMapping,
+  listSavedMappings,
+  readSessionSnapshot,
+  saveMappingRecord,
+  writeSessionSnapshot
+} from '@/services/mapping/mappingPersistenceService';
+
+const hydrated = hydrateSession(readSessionSnapshot());
+const uploadTokens = { input: 0, output: 0 };
+
+export const useNewMappingStore = defineStore('NewMappingStore', {
+  state: () => ({
+    ...emptySession(),
+    ...(hydrated || {}),
+    savedList: safeSavedList()
+  }),
+  getters: {
+    sourceSchema: (state) => state.inputDefinition.schema,
+    targetSchema: (state) => state.outputDefinition.schema,
+    canOpenEditor: (state) => {
+      const inputReady = state.inputDefinition.status === 'ready' && !!state.inputDefinition.schema;
+      const outputReady = state.outputDefinition.status === 'ready' && !!state.outputDefinition.schema;
+      const busy = !!state.inputDefinition.activity || !!state.outputDefinition.activity;
+      return (inputReady || outputReady) && !busy;
+    },
+    invalidMappings: (state) => state.mappings.filter((item) => item.invalid),
+    blockingMessage(state) {
+      if (state.inputDefinition.activity || state.outputDefinition.activity) {
+        return 'Wait for the definition files to finish processing.';
+      }
+      const inputReady = state.inputDefinition.status === 'ready' && state.inputDefinition.schema;
+      const outputReady = state.outputDefinition.status === 'ready' && state.outputDefinition.schema;
+      if (!inputReady && !outputReady) return 'Upload an input definition or an output definition.';
+      return '';
+    }
+  },
+  actions: {
+    persistSession() {
+      const result = writeSessionSnapshot(sessionPayload(this));
+      this.persistenceWarning = result.ok ? '' : result.error;
+    },
+    refreshSavedList() {
+      this.savedList = safeSavedList();
+    },
+    setMappingName(name) {
+      this.mappingName = name;
+      this.nameTouched = true;
+      this.isDirty = true;
+      this.saveStatus = this.saveStatus === 'saved' ? 'idle' : this.saveStatus;
+      this.persistSession();
+    },
+    backToConfiguration() {
+      this.view = 'configuration';
+      this.persistSession();
+    },
+    openEditor() {
+      if (!this.canOpenEditor) return false;
+      this.view = 'edit';
+      this.actionError = '';
+      this.persistSession();
+      return true;
+    },
+    async uploadDefinition(side, file) {
+      const slot = side === 'input' ? 'inputDefinition' : 'outputDefinition';
+      const token = ++uploadTokens[side];
+      const previous = JSON.parse(JSON.stringify(this[slot]));
+      this.actionError = '';
+      this.sideNotice = { ...this.sideNotice, [side]: '' };
+      this[slot] = {
+        ...previous,
+        activity: 'reading',
+        progress: 8,
+        pendingFileName: file.name,
+        error: ''
+      };
+      try {
+        const parsed = await parseDefinitionFile(file, side, (progress) => {
+          if (uploadTokens[side] !== token || !this[slot].activity) return;
+          this[slot].progress = progress;
+          this[slot].activity = progress >= 92 ? 'parsing' : 'reading';
+        });
+        if (uploadTokens[side] !== token) return { ok: false, error: 'A newer file replaced this upload.' };
+        const definition = definitionFromParse(file, parsed);
+        const next = applyParsedDefinition(plainSession(this), side, definition);
+        this.inputDefinition = next.inputDefinition;
+        this.outputDefinition = next.outputDefinition;
+        this.mappings = next.mappings;
+        this.sideNotice = next.sideNotice;
+        this.isDirty = true;
+        this.saveStatus = 'idle';
+        if (!this.nameTouched) {
+          const inputReady = this.inputDefinition.status === 'ready';
+          const outputReady = this.outputDefinition.status === 'ready';
+          if (inputReady && outputReady) {
+            this.mappingName = `${fileBaseName(this.inputDefinition.fileName)} to ${fileBaseName(this.outputDefinition.fileName)}`;
+          } else if (inputReady) {
+            this.mappingName = fileBaseName(this.inputDefinition.fileName);
+          } else if (outputReady) {
+            this.mappingName = fileBaseName(this.outputDefinition.fileName);
+          }
+        }
+        this.persistSession();
+        return { ok: true };
+      } catch (error) {
+        if (uploadTokens[side] !== token) return { ok: false, error: 'A newer file replaced this upload.' };
+        const message = error?.message || 'The definition could not be parsed.';
+        if (previous.status === 'ready') {
+          this[slot] = {
+            ...previous,
+            activity: null,
+            progress: 0,
+            pendingFileName: '',
+            error: `${file.name} was not applied. ${message}`
+          };
+        } else {
+          this[slot] = {
+            ...emptyDefinition(),
+            status: 'error',
+            fileName: file.name,
+            fileSize: file.size || 0,
+            fileType: extensionOf(file.name),
+            error: message
+          };
+        }
+        this.persistSession();
+        return { ok: false, error: this[slot].error };
+      }
+    },
+    removeDefinition(side) {
+      const next = clearDefinition(plainSession(this), side);
+      this.inputDefinition = next.inputDefinition;
+      this.outputDefinition = next.outputDefinition;
+      this.mappings = next.mappings;
+      this.sideNotice = next.sideNotice;
+      this.isDirty = true;
+      this.saveStatus = 'idle';
+      this.selectedSourceId = null;
+      this.selectedTargetId = null;
+      this.selectedMappingId = null;
+      this.persistSession();
+    },
+    selectField(side, id) {
+      this.actionError = '';
+      this.selectedMappingId = null;
+      if (side === 'source') this.selectedSourceId = this.selectedSourceId === id ? null : id;
+      else this.selectedTargetId = this.selectedTargetId === id ? null : id;
+      if (this.selectedSourceId && this.selectedTargetId) this.createMapping();
+    },
+    selectMapping(id) {
+      this.selectedMappingId = this.selectedMappingId === id ? null : id;
+      this.selectedSourceId = null;
+      this.selectedTargetId = null;
+      this.actionError = '';
+    },
+    createMapping() {
+      const binding = editorBinding(plainSession(this));
+      const source = findNode(binding.sourceSchema, this.selectedSourceId);
+      const target = findNode(binding.targetSchema, this.selectedTargetId);
+      const result = createMapping({ source, target, existing: this.mappings });
+      if (!result.ok) {
+        this.actionError = result.error;
+        return result;
+      }
+      this.mappings = [...this.mappings, result.mapping];
+      this.selectedMappingId = result.mapping.id;
+      this.selectedSourceId = null;
+      this.selectedTargetId = null;
+      this.actionError = '';
+      this.isDirty = true;
+      this.saveStatus = 'idle';
+      this.persistSession();
+      return result;
+    },
+    removeMapping(id) {
+      const next = this.mappings.filter((item) => item.id !== id);
+      if (next.length === this.mappings.length) return;
+      this.mappings = next;
+      if (this.selectedMappingId === id) this.selectedMappingId = null;
+      this.isDirty = true;
+      this.saveStatus = 'idle';
+      this.persistSession();
+    },
+    removeInvalidMappings() {
+      const next = this.mappings.filter((item) => !item.invalid);
+      if (next.length === this.mappings.length) return;
+      this.mappings = next;
+      if (!next.some((item) => item.id === this.selectedMappingId)) this.selectedMappingId = null;
+      this.isDirty = true;
+      this.saveStatus = 'idle';
+      this.persistSession();
+    },
+    resetMappings() {
+      if (!this.mappings.length) return;
+      this.mappings = [];
+      this.selectedMappingId = null;
+      this.actionError = '';
+      this.isDirty = true;
+      this.saveStatus = 'idle';
+      this.persistSession();
+    },
+    receiveDefaultSchema(payload) {
+      const next = attachDefaultSchema(plainSession(this), payload);
+      this.defaultSchema = next.defaultSchema;
+      this.persistSession();
+    },
+    bindLoadedDefaultSchema() {
+      const next = bindDefaultSchema(plainSession(this));
+      this.inputDefinition = next.inputDefinition;
+      this.outputDefinition = next.outputDefinition;
+      this.mappings = next.mappings;
+      this.defaultSchema = next.defaultSchema;
+      this.sideNotice = next.sideNotice;
+      this.isDirty = true;
+      this.saveStatus = 'idle';
+      this.persistSession();
+    },
+    async save(options = {}) {
+      this.saveStatus = 'saving';
+      this.saveError = '';
+      const record = {
+        id: this.savedId || `mapcfg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        name: String(this.mappingName || '').trim(),
+        savedAt: new Date().toISOString(),
+        inputDefinition: { ...this.inputDefinition, activity: null, progress: 0, pendingFileName: '' },
+        outputDefinition: { ...this.outputDefinition, activity: null, progress: 0, pendingFileName: '' },
+        mappings: this.mappings,
+        defaultSchema: this.defaultSchema || emptyDefaultSchema()
+      };
+      const result = await saveMappingRecord(record, options);
+      if (!result.ok) {
+        this.saveStatus = 'error';
+        this.saveError = result.error || 'Save failed.';
+        this.saveErrorMode = result.mode || '';
+        return result;
+      }
+      this.saveErrorMode = '';
+      this.savedId = record.id;
+      this.nameTouched = true;
+      this.lastSavedAt = record.savedAt;
+      this.saveMode = result.mode;
+      this.isDirty = false;
+      this.saveStatus = 'saved';
+      this.saveError = '';
+      if (result.warning) this.persistenceWarning = result.warning;
+      this.refreshSavedList();
+      this.persistSession();
+      return result;
+    },
+    loadSaved(id) {
+      const record = getSavedMapping(id);
+      if (!record) return { ok: false, error: 'That saved mapping could not be found.' };
+      this.savedId = record.id;
+      this.mappingName = record.name || '';
+      this.nameTouched = true;
+      this.inputDefinition = { ...emptyDefinition(), ...(record.inputDefinition || {}), activity: null, pendingFileName: '' };
+      this.outputDefinition = { ...emptyDefinition(), ...(record.outputDefinition || {}), activity: null, pendingFileName: '' };
+      this.defaultSchema = { ...emptyDefaultSchema(), ...(record.defaultSchema || {}) };
+      this.mappings = reconcileMappings(record.mappings || [], this.inputDefinition.schema, this.outputDefinition.schema);
+      this.isDirty = false;
+      this.saveStatus = 'idle';
+      this.saveError = '';
+      this.saveErrorMode = '';
+      this.lastSavedAt = record.savedAt || null;
+      this.saveMode = 'client';
+      this.selectedSourceId = null;
+      this.selectedTargetId = null;
+      this.selectedMappingId = null;
+      this.actionError = '';
+      this.sideNotice = { input: '', output: '' };
+      this.view = this.inputDefinition.status === 'ready' || this.outputDefinition.status === 'ready' ? 'edit' : 'configuration';
+      this.persistSession();
+      return { ok: true };
+    },
+    deleteSaved(id) {
+      const result = deleteSavedMapping(id);
+      if (!result.ok) return result;
+      if (this.savedId === id) this.savedId = null;
+      this.refreshSavedList();
+      return result;
+    }
+  }
+});
+
+function plainSession(store) {
+  return {
+    ...emptySession(),
+    inputDefinition: store.inputDefinition,
+    outputDefinition: store.outputDefinition,
+    mappings: store.mappings,
+    sideNotice: store.sideNotice,
+    defaultSchema: store.defaultSchema,
+    mappingName: store.mappingName
+  };
+}
+
+function safeSavedList() {
+  try {
+    return listSavedMappings();
+  } catch (error) {
+    return [];
+  }
+}
+
+function extensionOf(fileName) {
+  const match = String(fileName || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+  return match ? match[1] : '';
+}

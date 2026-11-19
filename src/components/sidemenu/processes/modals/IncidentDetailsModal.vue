@@ -683,6 +683,7 @@
 <script setup>
 import { defineProps, defineEmits, ref, nextTick, watch, computed, onMounted, onBeforeUnmount } from 'vue';
 import axios from 'axios';
+import { getObject, presignGet, storageKeys } from '@/services/storage/s3Storage';
 import { toast } from 'vue3-toastify';
 import { useIncidentsStore } from '@/store/incidents/IncidentsStore';
 import hljs from 'highlight.js/lib/core';
@@ -753,7 +754,6 @@ const subjectInputRef = ref(null);
 const selectedAttachment = ref(null);
 const attachmentTextContent = ref('');
 const isLoadingAttachmentContent = ref(false);
-const blobToken = ref(null);
 const attachmentImageUrl = ref('');
 const attachmentPdfUrl = ref('');
 
@@ -1966,70 +1966,19 @@ const cancelSourceCodeEdit = () => {
 };
 
 // ===== Attachment handlers =====
-const getBlobToken = async (filename = null) => {
-  try {
-    // Get token from blob storage endpoint
-    // If filename is provided, send it to the endpoint
-    let url = process.env.VUE_APP_RETRIEVE_MICROSOFT_BLOB_TOKEN || 'https://dexa.archents.com/api/commonChannel/retrieveToken';
-    
-    let response;
-    if (filename) {
-      // If endpoint accepts filename, send it as query parameter or in body
-      // Adjust based on your backend API requirements
-      response = await axios.get(url, {
-        params: { filename: filename }
-      });
-    } else {
-      response = await axios.get(url);
-    }
-    
-    blobToken.value = response.data?.token || response.data;
-    return blobToken.value;
-  } catch (error) {
-    console.log('Error getting blob token:', error);
-    toast.error('Failed to get blob storage token', { autoClose: 2000 });
-    return null;
-  }
-};
-
-const getBlobUrl = (filename) => {
-  const baseUrl = 'https://archentsstoragedev.blob.core.windows.net/mirth-output/Typing_Error/';
-  return `${baseUrl}${filename}`;
-};
-
+const attachmentPreviewUrls = ref({});
 const getAttachmentPreviewUrl = (attachment) => {
   if (!attachment || !attachment.filename) return '';
-  // For preview, we'll use the blob URL directly (images might work without token)
-  return getBlobUrl(attachment.filename);
+  return attachmentPreviewUrls.value[attachment.filename] || '';
 };
-
-// const getAttachmentViewerUrl = (attachment) => {
-//   if (!attachment || !attachment.filename) return '';
-//   // Return blob URL - we'll fetch with token when needed
-//   return getBlobUrl(attachment.filename);
-// };
 
 const getAttachmentViewerUrlWithToken = async (attachment) => {
   if (!attachment || !attachment.filename) return '';
   
   try {
-    // Get token with filename
-    const token = await getBlobToken(attachment.filename);
-    if (!token) return '';
-    
-    const url = getBlobUrl(attachment.filename);
-    
-    // For images and PDFs, fetch and create blob URL
-    const response = await axios.get(url, {
-      responseType: 'blob',
-      headers: {
-        'Authorization': token,
-        'x-ms-version': '2023-01-03'
-      }
-    });
-    
-    if (response.data) {
-      return window.URL.createObjectURL(response.data);
+    const fileBlob = await getObject(storageKeys.incidentAttachment(attachment.filename));
+    if (fileBlob && fileBlob.size) {
+      return window.URL.createObjectURL(fileBlob);
     }
   } catch (error) {
     console.log('Error getting attachment viewer URL:', error);
@@ -2081,28 +2030,10 @@ const loadTextFileContent = async (attachment) => {
   attachmentTextContent.value = '';
 
   try {
-    // Get blob token with filename
-    const token = await getBlobToken(attachment.filename);
-    if (!token) {
-      throw new Error('Failed to get blob token');
-    }
-
-    const url = getBlobUrl(attachment.filename);
-    
-    // Fetch file content with token
-    const response = await axios.get(url, {
-      responseType: 'text',
-      headers: {
-        'Authorization': token,
-        'x-ms-version': '2023-01-03'
-      }
-    });
-    
-    if (response.data) {
-      attachmentTextContent.value = response.data;
-    } else {
-      attachmentTextContent.value = 'File content is empty.';
-    }
+    const fileBlob = await getObject(storageKeys.incidentAttachment(attachment.filename));
+    attachmentTextContent.value = fileBlob && fileBlob.size
+      ? await fileBlob.text()
+      : 'File content is empty.';
   } catch (error) {
     console.log('Error loading text file:', error);
     attachmentTextContent.value = 'Error loading file content. Please try downloading the file.';
@@ -2119,27 +2050,11 @@ const downloadAttachment = async (attachment) => {
   }
 
   try {
-    // Get blob token with filename
-    const token = await getBlobToken(attachment.filename);
-    if (!token) {
-      throw new Error('Failed to get blob token');
-    }
-
-    const url = getBlobUrl(attachment.filename);
     const filename = attachment.filename;
+    const fileBlob = await getObject(storageKeys.incidentAttachment(filename));
     
-    // Fetch file as blob with token
-    const response = await axios.get(url, {
-      responseType: 'blob',
-      headers: {
-        'Authorization': token,
-        'x-ms-version': '2023-01-03'
-      }
-    });
-    
-    if (response.data) {
-      // Create blob URL and trigger download
-      const blobUrl = window.URL.createObjectURL(response.data);
+    if (fileBlob && fileBlob.size) {
+      const blobUrl = window.URL.createObjectURL(fileBlob);
       const link = document.createElement('a');
       link.href = blobUrl;
       link.download = filename;
@@ -2161,6 +2076,19 @@ const isImageFile = (mimeType) => {
   if (!mimeType) return false;
   return mimeType.startsWith('image/');
 };
+
+watch(attachmentsList, async (list) => {
+  const next = {};
+  await Promise.all((list || []).map(async (attachment) => {
+    if (!attachment?.filename || !isImageFile(attachment.mimeType)) return;
+    try {
+      next[attachment.filename] = await presignGet(storageKeys.incidentAttachment(attachment.filename));
+    } catch (error) {
+      next[attachment.filename] = '';
+    }
+  }));
+  attachmentPreviewUrls.value = next;
+}, { immediate: true });
 
 const isPdfFile = (mimeType) => {
   if (!mimeType) return false;

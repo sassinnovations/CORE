@@ -210,6 +210,7 @@
 <script setup>
 import { defineProps, ref, computed, defineEmits, watch,onMounted } from "vue";
 import axios from "axios";
+import { putObject, storageKeys } from '@/services/storage/s3Storage'
 import {useRoute,useRouter} from 'vue-router'
 import { useUsersStore } from '@/store/users/UsersStore';
 
@@ -220,7 +221,6 @@ import { useUsersStore } from '@/store/users/UsersStore';
 const submitUserId = ref('')
 // const selectedFile = showDocumentDetails
 const router = useRouter()
-const baseUrl = 'https://archentsstoragedev.blob.core.windows.net/mirth-input/partner-input/'
 onMounted(async () => {
     await usersStore.loadData()
 
@@ -560,11 +560,6 @@ const enableEdit = () => {
 const saveFile = async () => {
   isEditing.value = false;
   try {
-    // 1. Get SAS token from backend
-    const res = await axios.get(process.env.VUE_APP_RETRIEVE_MICROSOFT_BLOB_TOKEN);
-    const token = res.data.token;
-
-    // 2. Determine edited content
     let updatedContent = "";
 
     if (selectedTab.value.title === "Input") {
@@ -576,27 +571,14 @@ const saveFile = async () => {
       return;
     }
     console.log(updatedContent,'edited content')
-    // 3. Convert edited content to Blob
     const editedFileBlob = new Blob([updatedContent], { type: "text/plain" });
      const originalName = `${showDocumentDetails.value.fileName}`;
     const fileName = originalName.replace(/(\.[^/.]+)$/, "_edited$1");
-    const uploadUrl = `${baseUrl}${fileName}`;
-    const uploadRes = await axios.put(uploadUrl, editedFileBlob, {
-      headers: {
-        Authorization: `${token}`,
-        "x-ms-version": "2023-01-03",
-        "x-ms-blob-type": "BlockBlob"
-      }
-    });
+    await putObject(storageKeys.partnerInput(fileName), editedFileBlob, "text/plain");
 
-    // 7. Success handling
-    if (uploadRes.status === 201) {
-      alert("File uploaded successfully.");
-      closeModal();
-      router.push(SHOW_DOCUMENTS_PATH);
-    } else {
-      throw new Error("Upload failed with status " + uploadRes.status);
-    }
+    alert("File uploaded successfully.");
+    closeModal();
+    router.push(SHOW_DOCUMENTS_PATH);
 
   } catch (error) {
     console.error("Upload error:", error);

@@ -144,7 +144,7 @@ const getScreenKeyFromPath = (path) => {
     if (path === '/documents') return 'showDocuments';
     if (path === '/users') return 'users';
     if (path.startsWith('/reports')) return 'reports';
-    if (path === '/mappings') return 'mappings';
+    if (path === '/mappings' || path === '/new-mapping') return 'mappings';
     if (path === '/incidents') return 'incidents';
     if (path.startsWith('/partnerProcessHub')) return 'processes';
     return null;

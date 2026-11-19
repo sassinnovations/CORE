@@ -13,6 +13,16 @@
             <form>
             <!-- Create Connection Form Fields -->
              <div v-if="$route.path=== RECEIVE_PROCESS_PATH">
+          <div class="input-container" :class="{ 'no-margin': errors.linkedPartnerKey }">
+            <select v-model="newDataRow.linkedPartnerKey" @change="applyConnectionPartner">
+              <option value="">Select partner</option>
+              <option v-for="partner in partnerOptions" :key="partnerOptionKey(partner)" :value="partnerOptionKey(partner)">
+                {{ partner.PartnerName }}<template v-if="partner.partner_GSId"> — {{ partner.partner_GSId }}</template>
+              </option>
+            </select>
+            <label>Partner</label>
+          </div>
+          <div v-if="errors.linkedPartnerKey" class="error-message">Select the partner this connection belongs to</div>
           <div class="input-container" :class="{ 'no-margin': errors.PartnerName }">
 
             <input type="text" placeholder=" " v-model="newDataRow.PartnerName" @input="errors.PartnerName=false;localFieldErrors.PartnerName = ''">
@@ -456,27 +466,48 @@
                       <label >Receiver</label>
                 </div>
                 <div v-if="errors.receiver" class="error-message">Please enter receiver</div>
-                 <div class="section-title">Message Type:</div>
-                 <div class="input-container protocol-container">
-                    <div class="protocol-chips">
-                       <div class="chip" v-for="item in messageTypes" :key="item.name"
-                         :class="{ 'chip-active': newDataRow.messageType === item.value }" @click="selectMessageType(item.value)">
-                           {{item.name}}
-                        </div>
-                    </div>
-                  </div> 
-                  <div v-if="errors.messageType" class="error-message">Please select message type</div>
-                <!-- <div class="input-container">
-                    
-                    <select  v-model="newDataRow.messageType" @change="errors.messageType = false" >
-                        <option value="" selected>--Select Meassage Type--</option>
-                        <option  :value="item.value" v-for="item in messageTypes" :key="item.name">
-                            {{item.name}}
+                <div class="format-stack">
+                  <div class="format-row" :class="{ 'is-split': sourceFormatSubField }">
+                    <div class="format-field">
+                      <label for="sourceFormat">Source Format</label>
+                      <select id="sourceFormat" v-model="newDataRow.sourceFormat" @change="onSourceFormatChange">
+                        <option value="">Select</option>
+                        <option v-for="item in routeFormatOptions" :key="'source-' + item.value" :value="item.value">
+                          {{ item.name }}
                         </option>
-                    </select>
-                    <label for="transactionType">Select Transaction Type</label>
-                    <div v-if="errors.messageType" class="error-message">Please enter message type</div>
-                </div> -->
+                      </select>
+                      <div v-if="errors.sourceFormat || errors.messageType" class="error-message">Please select source format</div>
+                    </div>
+                    <div v-if="sourceFormatSubField" class="format-field">
+                      <label for="sourceX12Version">{{ sourceFormatSubField.label }}</label>
+                      <select id="sourceX12Version" v-model="newDataRow.sourceX12Version" @change="errors.sourceX12Version = false">
+                        <option value="">Select</option>
+                        <option v-for="version in x12Versions" :key="'source-ver-' + version" :value="version">{{ version }}</option>
+                      </select>
+                      <div v-if="errors.sourceX12Version" class="error-message">Please select X12 version</div>
+                    </div>
+                  </div>
+                  <div class="format-row" :class="{ 'is-split': targetFormatSubField }">
+                    <div class="format-field">
+                      <label for="targetFormat">Target Format</label>
+                      <select id="targetFormat" v-model="newDataRow.targetFormat" @change="onTargetFormatChange">
+                        <option value="">Select</option>
+                        <option v-for="item in routeFormatOptions" :key="'target-' + item.value" :value="item.value">
+                          {{ item.name }}
+                        </option>
+                      </select>
+                      <div v-if="errors.targetFormat" class="error-message">Please select target format</div>
+                    </div>
+                    <div v-if="targetFormatSubField" class="format-field">
+                      <label for="targetX12Version">{{ targetFormatSubField.label }}</label>
+                      <select id="targetX12Version" v-model="newDataRow.targetX12Version" @change="errors.targetX12Version = false">
+                        <option value="">Select</option>
+                        <option v-for="version in x12Versions" :key="'target-ver-' + version" :value="version">{{ version }}</option>
+                      </select>
+                      <div v-if="errors.targetX12Version" class="error-message">Please select X12 version</div>
+                    </div>
+                  </div>
+                </div>
                 <div class="input-container" :class="{ 'no-margin': errors.transactionType }">
                    
                     <input type="text" placeholder=" " v-model="newDataRow.transactionType" @input="errors.transactionType = false">
@@ -561,8 +592,8 @@
                   <div class="input-container" :class="{ 'no-margin': errors.ConnectionName }">
                   <select class="" v-model="newDataRow.ConnectionName" @change="errors.ConnectionName = false">
                     <option value="">Select Connection Name</option>
-                    <option v-for="(connection,index) in connectionList" :key="index" :value="connection">
-                       {{ connection }}
+                    <option v-for="(connection,index) in connectionChoices" :key="index" :value="connection.name">
+                       {{ connection.label }}
                     </option>
                   </select>
                     <label >Connection Name</label>
@@ -1204,6 +1235,9 @@ if (route.value.path === RECEIVE_PROCESS_PATH) {
   newDataRow.value = reactive({
     filePattern: '*',
     PartnerName: '',
+    linkedPartnerKey: '',
+    linkedPartnerName: '',
+    partner_GSId: '',
     // postReceiveChannel:'',
     protocolType: '',
     url: '',
@@ -1236,6 +1270,7 @@ if (route.value.path === RECEIVE_PROCESS_PATH) {
   errors.value = reactive({
     filePattern: '',
     PartnerName: '',
+    linkedPartnerKey: '',
     // postReceiveChannel:'',
     protocolType: '',
     url: '',
@@ -1290,6 +1325,10 @@ if (route.value.path === ROUTE_PROCESS_PATH) {
     sender: '',
     receiver: '',
     messageType: '',
+    sourceFormat: '',
+    targetFormat: '',
+    sourceX12Version: '',
+    targetX12Version: '',
     transactionType: '',
     mapName: '',
     preRoute: '',
@@ -1299,6 +1338,10 @@ if (route.value.path === ROUTE_PROCESS_PATH) {
     sender: '',
     receiver: '',
     messageType: '',
+    sourceFormat: '',
+    targetFormat: '',
+    sourceX12Version: '',
+    targetX12Version: '',
     transactionType: '',
     mapName: '',
     preRoute: '',
@@ -2500,6 +2543,19 @@ const orgMDNItems = ref([
   {name:'Asyncronous',value:'Asyncronous'},
   {name:'NA',value:'NA'}
 ])
+const routeFormatOptions = [
+  { name: 'X12 EDI', value: 'X12 EDI', subField: { label: 'X12 Version' } },
+  { name: 'JSON', value: 'JSON' },
+  { name: 'XML', value: 'XML' },
+  { name: 'CSV', value: 'CSV' },
+  { name: 'Flat File', value: 'Flat File' },
+  { name: 'EDIFACT', value: 'EDIFACT' },
+  { name: 'Other', value: 'Other' },
+]
+const x12Versions = ['3010', '3020', '3030', '3040', '3050', '3060', '3070', '4010', '4020', '4030', '4040', '4050', '4060', '5010', '5020', '5030', '5040', '5050', '6010', '6020', '6030', '6040', '6050', '7010', '7020', '8010']
+const formatSubField = (value) => routeFormatOptions.find((item) => item.value === value)?.subField || null
+const sourceFormatSubField = computed(() => formatSubField(newDataRow.value?.sourceFormat))
+const targetFormatSubField = computed(() => formatSubField(newDataRow.value?.targetFormat))
 const messageTypes = ref([
   { name: 'X12', value: 'X12' },
   { name: 'EDIFACT', value: 'EDIFACT' },
@@ -2779,6 +2835,8 @@ const validateForm = () => {
               key !== 'privateKey' &&
               key !== 'orgPrivateCertPath' &&
               key !== 'orgPublicCertPath' &&
+              key !== 'partner_GSId' &&
+              key !== 'linkedPartnerName' &&
               key!== 'OrganizationName'
             ) {
               // errors.value[key] = newDataRow.value[key].trim() === '';
@@ -2798,7 +2856,9 @@ const validateForm = () => {
               key !== 'basePath' &&
               key !== 'httpHost' &&
               // key !== 'mdnRequired' &&
-              key !== 'partnerCertPath' 
+              key !== 'partnerCertPath' &&
+              key !== 'partner_GSId' &&
+              key !== 'linkedPartnerName'
             ) {
               errors.value[key] = newDataRow.value[key] === '';
             }
@@ -2824,7 +2884,9 @@ const validateForm = () => {
             key !== 'mdnRequired' &&
             key !== 'signAlgorithm' &&
             key !== 'orgPrivateCertPath' &&
-            key !== 'orgPublicCertPath'
+            key !== 'orgPublicCertPath' &&
+            key !== 'partner_GSId' &&
+            key !== 'linkedPartnerName'
           ) {
             // errors.value[key] = newDataRow.value[key].trim() === '';
             // isValid = isValid && !errors.value[key];
@@ -2860,7 +2922,9 @@ const validateForm = () => {
             key !== 'mdnRequired' &&
             key !== 'signAlgorithm' &&
             key !== 'orgPrivateCertPath' &&
-            key !== 'orgPublicCertPath' && 
+            key !== 'orgPublicCertPath' &&
+            key !== 'partner_GSId' &&
+            key !== 'linkedPartnerName' &&
             key!== 'OrganizationName'
           ) {
             errors.value[key] = newDataRow.value[key]==='';
@@ -2895,7 +2959,9 @@ const validateForm = () => {
             key !== 'filePattern' &&
             key !== 'organizationId' &&
             key !== 'orgPrivateCertPath' && 
-            key !== 'orgPublicCertPath' && 
+            key !== 'orgPublicCertPath' &&
+            key !== 'partner_GSId' &&
+            key !== 'linkedPartnerName' &&
              key!== 'OrganizationName'
           ) {
             // errors.value[key] = newDataRow.value[key].trim() === '';
@@ -2953,6 +3019,8 @@ const validateForm = () => {
           key !== 'preSend' &&
           key !== 'postSend' &&
           key !== 'filePattern' &&
+          key !== 'sourceX12Version' &&
+          key !== 'targetX12Version' &&
           key !== 'organizationId' &&
           key!== 'address' &&
           key !== 'country' && 
@@ -2969,6 +3037,15 @@ const validateForm = () => {
     }
   }
   
+  if (route.value.path === ROUTE_PROCESS_PATH) {
+    const sourceNeedsVersion = !!formatSubField(newDataRow.value.sourceFormat)
+    const targetNeedsVersion = !!formatSubField(newDataRow.value.targetFormat)
+    if (!sourceNeedsVersion) newDataRow.value.sourceX12Version = ''
+    if (!targetNeedsVersion) newDataRow.value.targetX12Version = ''
+    errors.value.sourceX12Version = sourceNeedsVersion && !newDataRow.value.sourceX12Version
+    errors.value.targetX12Version = targetNeedsVersion && !newDataRow.value.targetX12Version
+  }
+
   // Phone number validation for Partners and Users
   if (route.value.path === PARTNERS_PATH || route.value.path === REGISTER_USER_PATH) {
     const digits = getRawDigits();
@@ -3621,6 +3698,22 @@ const selectMessageType = (type) => {
   newDataRow.value.messageType = type; // ✅ use .value to keep reactivity
   errors.value.messageType = false; // Clear error on selection
 };
+const onSourceFormatChange = () => {
+  newDataRow.value.messageType = newDataRow.value.sourceFormat || '';
+  errors.value.sourceFormat = false;
+  errors.value.messageType = false;
+  if (!formatSubField(newDataRow.value.sourceFormat)) {
+    newDataRow.value.sourceX12Version = ''
+    errors.value.sourceX12Version = false
+  }
+};
+const onTargetFormatChange = () => {
+  errors.value.targetFormat = false
+  if (!formatSubField(newDataRow.value.targetFormat)) {
+    newDataRow.value.targetX12Version = ''
+    errors.value.targetX12Version = false
+  }
+};
 const selectedEightyBitrequired = (value) => {
   if (newDataRow.value.EightyBitRequired === value) {
     newDataRow.value.EightyBitRequired = ''; // or "" depending on your data model
@@ -3682,6 +3775,8 @@ const selectRole = (role) => {
 //   }
 // };
 const connectionList = ref([]);
+const connectionChoices = ref([]);
+const partnerOptions = ref([]);
 const fetchConnections = async () => {
   try {
     const userInfoString = JSON.parse(localStorage.getItem('user_info') || '{}')
@@ -3708,7 +3803,13 @@ const fetchConnections = async () => {
   }
         const res = await axios.post(`${process.env.VUE_APP_RECEIVE_RULE_SEARCH_URL}`, JSON.stringify(reqObj), { headers })
         console.log('onload receive res', res)
-    connectionList.value = res.data.filter(item => String(item.organizationId) === orgId).map(item => item.connection_Name)  
+    const rows = Array.isArray(res.data) ? res.data : []
+    const scoped = userInfoString.roleType === 'SuperAdmin' ? rows : rows.filter(item => String(item.organizationId) === orgId)
+    connectionList.value = scoped.map(item => item.connection_Name).filter(Boolean)
+    connectionChoices.value = scoped.filter(item => item.connection_Name).map(item => ({
+      name: item.connection_Name,
+      label: connectionOptionLabel(item)
+    }))  
   } catch (error) {
     console.error('Failed to load connections:', error)
     toast.error('Failed to load connections. Please try again later.')
@@ -3762,11 +3863,53 @@ onMounted(() => {
 // const filteredPartners=ref([]);
 // const showDropdown = ref(false);
 onMounted(() => {
-  // fetchPartners()
   if(route.value.path === SEND_PROCESS_PATH || route.value.path === RECEIVE_PROCESS_PATH){
     fetchConnections()
   }
+  if (route.value.path === RECEIVE_PROCESS_PATH) fetchPartnerOptions()
 });
+function partnerOptionKey(partner) {
+  return `${partner?.PartnerName || ''}::${partner?.partner_GSId || ''}`
+}
+function connectionOptionLabel(item) {
+  const partnerName = item?.PartnerName && item.PartnerName !== item.connection_Name ? item.PartnerName : ''
+  return partnerName ? `${item.connection_Name} — ${partnerName}` : item.connection_Name
+}
+function applyConnectionPartner() {
+  errors.value.linkedPartnerKey = false
+  const partner = partnerOptions.value.find((item) => partnerOptionKey(item) === newDataRow.value.linkedPartnerKey)
+  newDataRow.value.linkedPartnerName = partner?.PartnerName || ''
+  newDataRow.value.partner_GSId = partner?.partner_GSId || ''
+}
+async function fetchPartnerOptions() {
+  try {
+    const userInfo = JSON.parse(localStorage.getItem('user_info') || '{}')
+    const headers = { 'Content-Type': 'text/plain' }
+    const reqObj = {
+      PartnerName: '',
+      partner_GSId: '',
+      address: '',
+      phoneNumber: '',
+      email: '',
+      createdBy: '',
+      modifiedBy: '',
+      organizationId: '',
+      organizationName: ''
+    }
+    if (userInfo.roleType !== 'SuperAdmin') {
+      reqObj.organizationId = userInfo.organizationId
+      reqObj.organizationName = userInfo.organizationName
+    }
+    const response = await axios.post(`${process.env.VUE_APP_PARTNER_SEARCH_URI}`, JSON.stringify(reqObj), { headers })
+    const rows = Array.isArray(response.data) ? response.data : []
+    partnerOptions.value = rows.filter((item) => item && item.PartnerName).map((item) => ({
+      PartnerName: item.PartnerName,
+      partner_GSId: item.partner_GSId || ''
+    }))
+  } catch (error) {
+    partnerOptions.value = []
+  }
+}
 // const partnerList = ref([]);
 const handleCertFileUpload = (event, fieldName) => {
   const fileInput = event.target; // Reference to the file input element
@@ -4047,6 +4190,69 @@ const validateAddress = () => {
 .input-container input:focus,
 .input-container select:focus {
   border-bottom-color: #cfcfcf;
+}
+.format-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 2px 0 14px;
+}
+.format-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.format-row.is-split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.format-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.format-field > label {
+  position: static;
+  transform: none;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.2;
+  color: #828688;
+  font-weight: 500;
+  background: transparent;
+  pointer-events: auto;
+}
+.format-field select,
+.format-field input {
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  border: 1px solid #d7dde3;
+  border-radius: 6px;
+  background: #fff;
+  color: #3A506B;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 10px;
+  outline: none;
+  box-sizing: border-box;
+}
+.format-field select {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, #828688 50%), linear-gradient(135deg, #828688 50%, transparent 50%);
+  background-position: calc(100% - 14px) 15px, calc(100% - 9px) 15px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 24px;
+}
+.format-field select:focus,
+.format-field input:focus {
+  border-color: #3A506B;
+}
+.format-field .error-message {
+  position: static;
+  top: auto;
+  margin: 0;
 }
 .protocol-chips {
     display: flex;

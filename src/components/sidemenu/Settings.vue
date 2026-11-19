@@ -286,6 +286,7 @@ const allTabs = [
     },
     { name: "Documents", route: "/documents", icon: require("@/assets/newIcons/documents.png"), key: "showDocuments" },
     { name: "Mappings", route: "/mappings", icon: require("@/assets/newIcons/mapping.png"), key: "mappings" },
+    { name: "New Mapping", route: "/new-mapping", icon: require("@/assets/newIcons/mapping.png"), key: "mappings" },
     {
         name: "Reports",
         route: "/reports/transactionReport",

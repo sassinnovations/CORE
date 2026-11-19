@@ -230,8 +230,8 @@ import {ref,defineEmits,inject,reactive,watch,computed,onMounted} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import { useUsersStore } from '@/store/users/UsersStore';
 import { useShowDocumentsStore } from '@/store/documents/ShowDocumentsStore';
- import axios from 'axios'
-const route = ref(useRoute()) 
+import { putObject, storageKeys } from '@/services/storage/s3Storage'
+const route = ref(useRoute())
 const emits = defineEmits(['importData','importedData','close'])
 const {importExist,importExistType} = reactive(inject('isImportExist'))
 console.log('importExist',importExist)
@@ -262,7 +262,6 @@ const submitUserId = ref('')
 const selectedFile = ref(null)
 const userIdError = ref('')
 const router = useRouter()
-const baseUrl = 'https://archentsstoragedev.blob.core.windows.net/mirth-input/partner-input/'
 
 // const handleFileUpload = (event) => {
 //   selectedFile.value = event.target.files[0]
@@ -436,30 +435,17 @@ const submitFile = async () => {
   //   return
   // }
   try {
-    // Fetch token from backend
-    const res = await axios.get(process.env.VUE_APP_RETRIEVE_MICROSOFT_BLOB_TOKEN)
-    const token = res.data.token
-
     const file = selectedFile.value
-    // Prefix file name with user id when available; otherwise just use original name
     const fileName = submitUserId.value
       ? `${submitUserId.value}-${file.name}`
       : file.name
     const match = fileName.match(/_(\d+)\.txt$/)
     const recordNum = match ? match[1] : null
-    const uploadUrl = `${baseUrl}${fileName}`
     console.log(recordNum,'rrrrrrrrrrrrrrrrrrrrrrrr')
 
-    const uploadRes = await axios.put(uploadUrl, file, {
-      headers: {
-        Authorization: `${token}`,
-        'x-ms-version': '2023-01-03',
-        'x-ms-blob-type': 'BlockBlob'
-      }
-    })
+    await putObject(storageKeys.partnerInput(fileName), file, file.type || 'application/octet-stream')
 
-    if (uploadRes.status === 201) {
-      console.log(recordNum,'uuuuuuuuuuuuuuuuuu')
+    console.log(recordNum,'uuuuuuuuuuuuuuuuuu')
       const showdocstore = useShowDocumentsStore();
       showdocstore.setFilterRecordNum(recordNum)
       
@@ -472,13 +458,10 @@ const submitFile = async () => {
         closeModal();
         router.push(SHOW_DOCUMENTS_PATH);
       }, 40000);
-    } else {
-      throw new Error('Upload failed with status ' + uploadRes.status)
-    }
 
   } catch (error) {
     console.error('Upload error:', error)
-    alert('File upload failed. Please try again.')
+    alert(error && error.message ? error.message : 'File upload failed. Please try again.')
   }
 }
 </script>

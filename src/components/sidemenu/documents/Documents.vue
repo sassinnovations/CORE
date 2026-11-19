@@ -198,7 +198,7 @@ import { useUsersStore } from '@/store/users/UsersStore';
 import {RECEIVE_PROCESS_PATH,SPLIT_PROCESS_PATH,ROUTE_PROCESS_PATH,SEND_PROCESS_PATH,
   SHOW_DOCUMENTS_PATH,PARTNERS_PATH,REGISTER_USER_PATH,INCIDENTS_PATH,SUBMIT_FILE_PATH,
   partnerProcessTabs, reportTabs, documentTabs} from '@/routepaths.js';
-  import axios from 'axios'
+  import { putObject, storageKeys } from '@/services/storage/s3Storage'
   // import { toast } from 'vue3-toastify';
   import 'vue3-toastify/dist/index.css';
 defineProps({
@@ -218,7 +218,6 @@ const submitUserId = ref('')
 const selectedFile = ref(null)
 const userIdError = ref('')
 const router = useRouter()
-const baseUrl = 'https://archentsstoragedev.blob.core.windows.net/mirth-input/partner-input/'
 
 // DataGrid related state
 const showDocumentModal = ref(false)
@@ -322,37 +321,21 @@ const submitFile = async () => {
     return
   }
   try {
-    // Fetch token from backend
-    const res = await axios.get(process.env.VUE_APP_RETRIEVE_MICROSOFT_BLOB_TOKEN)
-    const token = res.data.token
-
     const file = selectedFile.value
-    // Prefix file name with user id when available; otherwise just use original name
     const fileName = submitUserId.value
       ? `${submitUserId.value}-${file.name}`
       : file.name
     const match = fileName.match(/_(\d+)\.txt$/)
     const recordNum = match ? match[1] : null
-    const uploadUrl = `${baseUrl}${fileName}`
     console.log(recordNum,'rrrrrrrrrrrrrrrrrrrrrrrr')
 
-    const uploadRes = await axios.put(uploadUrl, file, {
-      headers: {
-        Authorization: `${token}`,
-        'x-ms-version': '2023-01-03',
-        'x-ms-blob-type': 'BlockBlob'
-      }
-    })
+    await putObject(storageKeys.partnerInput(fileName), file, file.type || 'application/octet-stream')
 
-    if (uploadRes.status === 201) {
-      console.log(recordNum,'uuuuuuuuuuuuuuuuuu')
+    console.log(recordNum,'uuuuuuuuuuuuuuuuuu')
       const showdocstore = useShowDocumentsStore();
       showdocstore.setFilterRecordNum(recordNum)
       alert('File uploaded successfully.')
       router.push(SHOW_DOCUMENTS_PATH)
-    } else {
-      throw new Error('Upload failed with status ' + uploadRes.status)
-    }
 
   } catch (error) {
     console.error('Upload error:', error)

@@ -17,6 +17,16 @@
             <!-- Edit Receive Process Create Connection Form Fields -->
             <div class="" v-if="$route.path=== RECEIVE_PROCESS_PATH">
               <div class="input-container">
+                <select v-model="editedItem.linkedPartnerKey" @change="errors.linkedPartnerKey = false">
+                  <option value="">Select partner</option>
+                  <option v-for="partner in partnerOptions" :key="partnerOptionKey(partner)" :value="partnerOptionKey(partner)">
+                    {{ partner.PartnerName }}<template v-if="partner.partner_GSId"> — {{ partner.partner_GSId }}</template>
+                  </option>
+                </select>
+                <label>Partner</label>
+              </div>
+              <div v-if="errors.linkedPartnerKey" class="error-message">Select the partner this connection belongs to</div>
+              <div class="input-container">
                 <!-- <input type="text" placeholder=" "  v-model="editedItem.PartnerName" @input="errors.PartnerName = false"> -->
                   <!-- <input type="text" placeholder=" "  v-model="editedItem.connection_Name" @input="onPartnerInput" @blur="validatePartnerName"/> -->
                 <input
@@ -609,8 +619,8 @@
                   <!-- <input type="text" placeholder=" "  v-model="editedItem.connection_Name" @input="errors.connection_Name = false"> -->
                     <select class="" v-model="editedItem.connection_Name" @change="errors.connection_Name = false">
                     <option value="">Select Connection Name</option>
-                    <option v-for="(connection,index) in connectionList" :key="index" :value="connection">
-                       {{ connection }}
+                    <option v-for="(connection,index) in connectionChoices" :key="index" :value="connection.name">
+                       {{ connection.label }}
                     </option>
                   </select>
                   <label >Connection Name</label>
@@ -1307,6 +1317,9 @@ const isSubmitting = ref(false);
 
 const editedItem = ref(JSON.parse(JSON.stringify(props.selectedItem)));
 editedItem.value.originalConnectionName = props.selectedItem?.connection_Name || '';
+if (route.value.path === RECEIVE_PROCESS_PATH) {
+  editedItem.value.linkedPartnerKey = editedItem.value.linkedPartnerKey || '';
+}
 
 if (typeof editedItem.value.address !== 'object' || editedItem.value.address === null) {
   const oldAddress = editedItem.value.address || '';
@@ -2849,6 +2862,12 @@ if (route.value.path === RECEIVE_PROCESS_PATH) {
   //     Country: editedItem.value.address.Country?.name || ""   // ⭐ only send name
   //   }
   // };
+      const partner = partnerOptions.value.find((item) => partnerOptionKey(item) === editedItem.value.linkedPartnerKey);
+      if (route.value.path === RECEIVE_PROCESS_PATH && partner) {
+        editedItem.value.linkedPartnerName = partner.PartnerName;
+        editedItem.value.partner_GSId = partner.partner_GSId || '';
+        editedItem.value.PartnerName = partner.PartnerName;
+      }
       emit('update', { id: editedItem.value.id, ...editedItem.value });
       // Note: isSubmitting stays true until parent's isSaving becomes false
       // closeModal();
@@ -2891,6 +2910,7 @@ const validateForm = () => {
   if (route.value.path === RECEIVE_PROCESS_PATH) {
     const name = (editedItem.value.connection_Name || '').trim();
     errors.value.PartnerName = name === '';
+    errors.value.linkedPartnerKey = !(editedItem.value.linkedPartnerKey || '').trim();
   }
 
   for (const key in editedItem.value) {
@@ -2951,7 +2971,7 @@ const validateForm = () => {
         key !== 'originalConnectionName'
       ) {
         // For connection name we already mapped the error to PartnerName above
-        if (route.value.path === RECEIVE_PROCESS_PATH && key === 'connection_Name') {
+        if (route.value.path === RECEIVE_PROCESS_PATH && (key === 'connection_Name' || key === 'linkedPartnerKey' || key === 'partner_GSId' || key === 'linkedPartnerName')) {
           continue;
         }
         // Special handling for phoneNumber - check if it has actual digits, not just country code
@@ -3189,6 +3209,7 @@ onMounted(() => {
   if (route.value.path === SEND_PROCESS_PATH || route.value.path === RECEIVE_PROCESS_PATH) {
     fetchConnections();
   }
+  if (route.value.path === RECEIVE_PROCESS_PATH) fetchPartnerOptions();
 
   // Bind existing data when editing
   if (editedItem.value.phoneNumber) {
@@ -3880,6 +3901,8 @@ let isFormDirty = computed(() => {
   return formChanged || screensChanged;
 });
 const connectionList = ref([]);
+const connectionChoices = ref([]);
+const partnerOptions = ref([]);
 const fetchConnections = async () => {
   try {
     const userInfoString = JSON.parse(localStorage.getItem('user_info') || '{}')
@@ -3906,11 +3929,63 @@ const fetchConnections = async () => {
   }
         const res = await axios.post(`${process.env.VUE_APP_RECEIVE_RULE_SEARCH_URL}`, JSON.stringify(reqObj), { headers })
         console.log('onload receive res', res)
-    connectionList.value = res.data.filter(item => String(item.organizationId) === orgId).map(item => item.connection_Name)  
+    const rows = Array.isArray(res.data) ? res.data : []
+    const scoped = userInfoString.roleType === 'SuperAdmin' ? rows : rows.filter(item => String(item.organizationId) === orgId)
+    connectionList.value = scoped.map(item => item.connection_Name).filter(Boolean)
+    connectionChoices.value = scoped.filter(item => item.connection_Name).map(item => ({
+      name: item.connection_Name,
+      label: connectionOptionLabel(item)
+    }))  
   } catch (error) {
     console.error('Failed to load connections:', error)
     toast.error('Failed to load connections. Please try again later.')
     return []
+  }
+}
+function partnerOptionKey(partner) {
+  return `${partner?.PartnerName || ''}::${partner?.partner_GSId || ''}`
+}
+function connectionOptionLabel(item) {
+  const partnerName = item?.PartnerName && item.PartnerName !== item.connection_Name ? item.PartnerName : ''
+  return partnerName ? `${item.connection_Name} — ${partnerName}` : item.connection_Name
+}
+function prefillConnectionPartner() {
+  const item = editedItem.value
+  const match = partnerOptions.value.find((partner) => {
+    if (item.partner_GSId && partner.partner_GSId && String(item.partner_GSId) === String(partner.partner_GSId)) return true
+    if (item.linkedPartnerName && partner.PartnerName === item.linkedPartnerName) return true
+    return item.PartnerName && item.PartnerName !== item.connection_Name && partner.PartnerName === item.PartnerName
+  })
+  if (match) editedItem.value.linkedPartnerKey = partnerOptionKey(match)
+}
+async function fetchPartnerOptions() {
+  try {
+    const userInfo = JSON.parse(localStorage.getItem('user_info') || '{}')
+    const headers = { 'Content-Type': 'text/plain' }
+    const reqObj = {
+      PartnerName: '',
+      partner_GSId: '',
+      address: '',
+      phoneNumber: '',
+      email: '',
+      createdBy: '',
+      modifiedBy: '',
+      organizationId: '',
+      organizationName: ''
+    }
+    if (userInfo.roleType !== 'SuperAdmin') {
+      reqObj.organizationId = userInfo.organizationId
+      reqObj.organizationName = userInfo.organizationName
+    }
+    const response = await axios.post(`${process.env.VUE_APP_PARTNER_SEARCH_URI}`, JSON.stringify(reqObj), { headers })
+    const rows = Array.isArray(response.data) ? response.data : []
+    partnerOptions.value = rows.filter((item) => item && item.PartnerName).map((item) => ({
+      PartnerName: item.PartnerName,
+      partner_GSId: item.partner_GSId || ''
+    }))
+    prefillConnectionPartner()
+  } catch (error) {
+    partnerOptions.value = []
   }
 }
 // const sendChannelNamesList = ref([

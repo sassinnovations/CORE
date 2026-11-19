@@ -186,6 +186,7 @@ import { faCircleNotch } from '@fortawesome/free-solid-svg-icons'
 import { faDownload } from '@fortawesome/free-solid-svg-icons'; // Import the download icon
 // import ruleSetFile from '@/assets/mrs-rules/RuleSet-for-MRS.xlsx';
 import { useDynamicMappingStore } from '@/store/dynamicMapping/DynamicMappingStore'
+import { getObject, keyFromLocation } from '@/services/storage/s3Storage'
 import { storeToRefs } from 'pinia';
 const store = useDynamicMappingStore();
 
@@ -470,52 +471,12 @@ const downloadMrsFile = async (itemOrPath, colKey = '') => {
     // Guard: missing or invalid path
     if (!path || path === 'null' || path === 'undefined') {
       console.warn('downloadMrsFile: no valid file path for this record.');
-      // optionally show a toast/alert here
       return;
     }
 
-    // Ensure path is absolute URL; if relative, make it absolute against origin
-    if (!/^https?:\/\//i.test(path)) {
-      if (path.startsWith('/')) path = `${window.location.origin}${path}`;
-      else path = `${window.location.origin}/${path}`;
-    }
-
-    // Retrieve blob token
-    const tokenResponse = await fetch('https://dexa.archents.com/api/commonChannel/retrieveToken');
-    if (!tokenResponse.ok) {
-      console.error('Failed to retrieve token', tokenResponse.status, tokenResponse.statusText);
-      return;
-    }
-    const tokenJson = await tokenResponse.json();
-    const token = tokenJson?.token ?? tokenJson; // defensive
-
-    // Fetch file with token
-    const response = await fetch(path, {
-      headers: {
-        Authorization: `${token}`,
-        'x-ms-version': '2023-01-03'
-      }
-    });
-
-    if (!response.ok) {
-      console.error('File download failed', response.status, response.statusText);
-      return;
-    }
-
-    const blob = await response.blob();
-
-    // Try to get filename from headers, fallback to path's last segment
-    let filename = '';
-    const cd = response.headers.get('content-disposition');
-    if (cd) {
-      // attempt to parse both filename* and filename patterns
-      const fnMatch = cd.match(/filename\*=UTF-8''(.+)|filename="(.+?)"/i);
-      if (fnMatch) filename = decodeURIComponent(fnMatch[1] || fnMatch[2]);
-    }
-    if (!filename) filename = path.split('/').pop().split('?')[0] || 'download';
-
-    // download
-    const url = window.URL.createObjectURL(blob);
+    const fileBlob = await getObject(path);
+    const filename = keyFromLocation(path).split('/').pop() || 'download';
+    const url = window.URL.createObjectURL(fileBlob);
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;

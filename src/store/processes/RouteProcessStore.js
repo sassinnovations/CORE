@@ -92,7 +92,11 @@ export const useRouteProcessStore = defineStore('RouteProcessStore',{
             const reqObj = {
               Sender: newItem.sender,
               Receiver: newItem.receiver,
-              MessageType: newItem.messageType,
+              MessageType: newItem.messageType || newItem.sourceFormat || '',
+              SourceFormat: newItem.sourceFormat || '',
+              TargetFormat: newItem.targetFormat || '',
+              SourceX12Version: newItem.sourceX12Version || '',
+              TargetX12Version: newItem.targetX12Version || '',
               TransactionType: newItem.transactionType.toString(),
               MapName: newItem.mapName,
               "preRoute process": newItem.preRoute,

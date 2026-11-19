@@ -71,6 +71,7 @@ const allTabs = [
   },
   { name: "Documents", route: "/documents", icon: require("@/assets/newIcons/documents.png"), key: "showDocuments" },
   { name: "Mappings", route: "/mappings", icon: require("@/assets/newIcons/mapping.png"), key: "mappings" },
+  { name: "New Mapping", route: "/new-mapping", icon: require("@/assets/newIcons/mapping.png"), key: "mappings" },
   {
     name: "Reports",
     route: "/reports/transactionReport",
@@ -115,6 +116,7 @@ const tabs = computed(() => {
 // Determine active tab
 const isActiveTab = (tab) => {
   if (tab.route === "/") return route.path === "/";
+  if (tab.route === '/mappings' || tab.route === '/new-mapping') return route.path === tab.route;
   if (route.path.startsWith(tab.route)) return true;
   if (tab.child && tab.child.some(c => route.path.startsWith(c.route))) return true;
   return false;
