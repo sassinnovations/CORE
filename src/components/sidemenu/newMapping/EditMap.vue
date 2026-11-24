@@ -17,7 +17,8 @@
       :save-error="store.saveError"
       :default-label="defaultSchema.label"
       :default-detail="defaultSchema.detail"
-      @back="store.backToConfiguration()"
+      :hide-crumbs="embedded"
+      @back="onBack"
       @rename="(value) => store.setMappingName(value)"
       @map="store.createMapping()"
       @remove-selected="removeSelected"
@@ -59,6 +60,7 @@
 </template>
 
 <script setup>
+/* global defineProps, defineEmits */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useNewMappingStore } from '@/store/newMapping/NewMappingStore';
 import { describeDefaultSchema } from '@/services/mapping/defaultSchemaAdapter';
@@ -68,6 +70,10 @@ import MappingWorkspace from './MappingWorkspace.vue';
 import MappingPreview from './MappingPreview.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 
+const props = defineProps({
+  embedded: { type: Boolean, default: false }
+});
+const emit = defineEmits(['back']);
 const store = useNewMappingStore();
 const previewOpen = ref(false);
 const pendingReset = ref(false);
@@ -109,6 +115,10 @@ function confirmReset() {
   pendingReset.value = false;
   store.resetMappings();
 }
+function onBack() {
+  store.backToConfiguration();
+  if (props.embedded) emit('back');
+}
 function onKeydown(event) {
   if (event.key !== 'Delete' && event.key !== 'Backspace') return;
   const tag = document.activeElement?.tagName;
@@ -130,8 +140,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   min-height: 0;
   flex: 1;
   overflow: hidden;
-  background: #fbf6ee;
-  border-radius: 14px;
-  padding: 10px;
+  background: transparent;
+  padding: 0;
 }
 </style>

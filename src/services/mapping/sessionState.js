@@ -34,6 +34,9 @@ export function emptySession() {
   return {
     view: 'configuration',
     mappingName: '',
+    partnerName: '',
+    partnerGsId: '',
+    transactionCode: '',
     nameTouched: false,
     savedId: null,
     isDirty: false,
@@ -148,6 +151,9 @@ export function hydrateSession(data) {
   const session = emptySession();
   session.view = data.view === 'edit' ? 'edit' : 'configuration';
   session.mappingName = data.mappingName || '';
+  session.partnerName = data.partnerName || '';
+  session.partnerGsId = data.partnerGsId || '';
+  session.transactionCode = data.transactionCode || '';
   session.nameTouched = Boolean(data.nameTouched);
   session.savedId = data.savedId || null;
   session.isDirty = Boolean(data.isDirty);
@@ -167,6 +173,9 @@ export function sessionPayload(state) {
     version: 1,
     view: state.view,
     mappingName: state.mappingName,
+    partnerName: state.partnerName,
+    partnerGsId: state.partnerGsId,
+    transactionCode: state.transactionCode,
     nameTouched: state.nameTouched,
     savedId: state.savedId,
     isDirty: state.isDirty,

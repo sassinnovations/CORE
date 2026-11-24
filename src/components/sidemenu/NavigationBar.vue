@@ -47,6 +47,7 @@ onMounted(() => {
   updateSidebarFromRoute(route.path);
 });
 const getTabRoute = (tab) => {
+  
   if (tab.child && tab.child.length > 0) {
     return tab.child[0].route; // first accessible child
   }

@@ -1,8 +1,10 @@
 import { defineStore } from 'pinia'
 import axios from 'axios'
+import { listObjects } from '@/services/storage/s3Storage'
 export const useShowDocumentsStore = defineStore('ShowDocumentsStore', {
   state: () => ({
     defaultColumns: [
+      { title: 'File Name', value: 'fileName', width: '', style: "text-wrap: nowrap" },
       { title: 'Message Id', value: 'messageId', width: '', style: "text-wrap: nowrap" },
        { title: 'Sender', value: 'senderId', style: "text-wrap: nowrap" },
       { title: 'Receiver', value: 'receiverId', style: "text-wrap: nowrap"},
@@ -243,8 +245,10 @@ export const useShowDocumentsStore = defineStore('ShowDocumentsStore', {
 
     if (!res?.data || !Array.isArray(res.data)) {
       console.warn('Invalid response format from API');
-      this.data = [];
-      return [];
+      const s3Only = await this.loadS3Files([]);
+      this.data = s3Only;
+      this.lastTwoMonthsData = s3Only;
+      return s3Only;
     }
 
     // ✅ Filter by organization
@@ -268,19 +272,44 @@ export const useShowDocumentsStore = defineStore('ShowDocumentsStore', {
       .sort((a, b) => new Date(b.transEndDateTime) - new Date(a.transEndDateTime))
       .map((item, index) => ({ ...item, id: index }));
 
-    this.data = lastTwoMonthsData || [];
-    this.lastTwoMonthsData = lastTwoMonthsData || [];
+    const s3Files = await this.loadS3Files(lastTwoMonthsData);
+    const combined = s3Files.concat(lastTwoMonthsData || []).map((item, index) => ({ ...item, id: index }));
+    this.data = combined;
+    this.lastTwoMonthsData = combined;
 
     console.log('Filtered lastTwoMonthsData:', this.lastTwoMonthsData);
     return this.lastTwoMonthsData;
   } catch (error) {
     console.error('onload Document search error:', error);
-    this.data = [];
-    return [];
+    const s3Only = await this.loadS3Files([]);
+    this.data = s3Only;
+    this.lastTwoMonthsData = s3Only;
+    return s3Only;
   } finally {
     this.dataLoading = false;
   }
 },
+
+    async loadS3Files(existingRows) {
+      try {
+        const files = await listObjects('mirth-input/partner-input/');
+        const known = new Set((existingRows || []).map(item => item.fileName).filter(Boolean));
+        return files
+          .filter(file => file.fileName && !known.has(file.fileName))
+          .map(file => ({
+            ...file,
+            senderId: '',
+            receiverId: '',
+            reference: file.key,
+            isa_CtrlNum: '',
+            transStartDateTime: '',
+            transEndDateTime: '',
+          }));
+      } catch (error) {
+        console.error('S3 document list error:', error);
+        return [];
+      }
+    },
 
     async filterData(searchRequest) {
       // eslint-disable-next-line no-debugger

@@ -66,6 +66,46 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.saveStatus = this.saveStatus === 'saved' ? 'idle' : this.saveStatus;
       this.persistSession();
     },
+    setMappingContext({ partnerName, partnerGsId, transactionCode }) {
+      this.partnerName = partnerName;
+      this.partnerGsId = partnerGsId ?? '';
+      this.transactionCode = transactionCode;
+      if (!this.nameTouched && this.partnerName.trim() && this.transactionCode.trim()) {
+        this.mappingName = `${this.partnerName.trim()} ${this.transactionCode.trim()}`;
+      }
+      this.isDirty = true;
+      this.saveStatus = this.saveStatus === 'saved' ? 'idle' : this.saveStatus;
+      this.persistSession();
+    },
+    startAnotherMapping() {
+      const savedList = this.savedList;
+      const next = emptySession();
+      this.view = next.view;
+      this.mappingName = next.mappingName;
+      this.partnerName = next.partnerName;
+      this.partnerGsId = next.partnerGsId;
+      this.transactionCode = next.transactionCode;
+      this.nameTouched = next.nameTouched;
+      this.savedId = next.savedId;
+      this.isDirty = next.isDirty;
+      this.lastSavedAt = next.lastSavedAt;
+      this.saveMode = next.saveMode;
+      this.saveStatus = next.saveStatus;
+      this.saveError = next.saveError;
+      this.saveErrorMode = next.saveErrorMode;
+      this.persistenceWarning = next.persistenceWarning;
+      this.inputDefinition = emptyDefinition();
+      this.outputDefinition = emptyDefinition();
+      this.defaultSchema = emptyDefaultSchema();
+      this.mappings = [];
+      this.selectedSourceId = null;
+      this.selectedTargetId = null;
+      this.selectedMappingId = null;
+      this.actionError = '';
+      this.sideNotice = { input: '', output: '' };
+      this.savedList = savedList;
+      this.persistSession();
+    },
     backToConfiguration() {
       this.view = 'configuration';
       this.persistSession();
@@ -106,14 +146,18 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
         this.isDirty = true;
         this.saveStatus = 'idle';
         if (!this.nameTouched) {
-          const inputReady = this.inputDefinition.status === 'ready';
-          const outputReady = this.outputDefinition.status === 'ready';
-          if (inputReady && outputReady) {
-            this.mappingName = `${fileBaseName(this.inputDefinition.fileName)} to ${fileBaseName(this.outputDefinition.fileName)}`;
-          } else if (inputReady) {
-            this.mappingName = fileBaseName(this.inputDefinition.fileName);
-          } else if (outputReady) {
-            this.mappingName = fileBaseName(this.outputDefinition.fileName);
+          if (this.partnerName.trim() && this.transactionCode.trim()) {
+            this.mappingName = `${this.partnerName.trim()} ${this.transactionCode.trim()}`;
+          } else {
+            const inputReady = this.inputDefinition.status === 'ready';
+            const outputReady = this.outputDefinition.status === 'ready';
+            if (inputReady && outputReady) {
+              this.mappingName = `${fileBaseName(this.inputDefinition.fileName)} to ${fileBaseName(this.outputDefinition.fileName)}`;
+            } else if (inputReady) {
+              this.mappingName = fileBaseName(this.inputDefinition.fileName);
+            } else if (outputReady) {
+              this.mappingName = fileBaseName(this.outputDefinition.fileName);
+            }
           }
         }
         this.persistSession();
@@ -237,6 +281,9 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       const record = {
         id: this.savedId || `mapcfg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
         name: String(this.mappingName || '').trim(),
+        partnerName: String(this.partnerName || '').trim(),
+        partnerGsId: String(this.partnerGsId || '').trim(),
+        transactionCode: String(this.transactionCode || '').trim(),
         savedAt: new Date().toISOString(),
         inputDefinition: { ...this.inputDefinition, activity: null, progress: 0, pendingFileName: '' },
         outputDefinition: { ...this.outputDefinition, activity: null, progress: 0, pendingFileName: '' },
@@ -268,6 +315,9 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       if (!record) return { ok: false, error: 'That saved mapping could not be found.' };
       this.savedId = record.id;
       this.mappingName = record.name || '';
+      this.partnerName = record.partnerName || '';
+      this.partnerGsId = record.partnerGsId || '';
+      this.transactionCode = record.transactionCode || '';
       this.nameTouched = true;
       this.inputDefinition = { ...emptyDefinition(), ...(record.inputDefinition || {}), activity: null, pendingFileName: '' };
       this.outputDefinition = { ...emptyDefinition(), ...(record.outputDefinition || {}), activity: null, pendingFileName: '' };
@@ -284,7 +334,7 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.selectedMappingId = null;
       this.actionError = '';
       this.sideNotice = { input: '', output: '' };
-      this.view = this.inputDefinition.status === 'ready' || this.outputDefinition.status === 'ready' ? 'edit' : 'configuration';
+      this.view = 'configuration';
       this.persistSession();
       return { ok: true };
     },

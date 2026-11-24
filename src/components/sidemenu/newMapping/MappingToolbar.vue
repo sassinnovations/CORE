@@ -1,7 +1,7 @@
 <template>
   <header class="toolbar">
     <div class="identity">
-      <nav class="crumbs" aria-label="Breadcrumb">
+      <nav v-if="!hideCrumbs" class="crumbs" aria-label="Breadcrumb">
         <button type="button" @click="$emit('back')">New Mapping</button>
         <span>/</span>
         <strong>Edit Map</strong>
@@ -54,7 +54,8 @@ const props = defineProps({
   lastSavedAt: { type: String, default: '' },
   saveError: { type: String, default: '' },
   defaultLabel: { type: String, default: 'Not provided' },
-  defaultDetail: { type: String, default: '' }
+  defaultDetail: { type: String, default: '' },
+  hideCrumbs: { type: Boolean, default: false }
 });
 defineEmits(['back', 'rename', 'map', 'remove-selected', 'reset', 'preview', 'remove-invalid', 'save', 'save-local']);
 

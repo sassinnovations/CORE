@@ -1,17 +1,18 @@
 <template>
   <div class="new-mapping">
-    <MappingConfiguration v-if="store.view !== 'edit'" />
-    <EditMap v-else />
+    <MappingStudio v-if="studio" @back="closeStudio" />
+    <MappingConfiguration v-else @open-studio="studio = true" />
   </div>
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useNewMappingStore } from '@/store/newMapping/NewMappingStore';
 import MappingConfiguration from './MappingConfiguration.vue';
-import EditMap from './EditMap.vue';
+import MappingStudio from './MappingStudio.vue';
 
 const store = useNewMappingStore();
+const studio = ref(false);
 
 function onLeave(event) {
   if (!store.isDirty) return;
@@ -21,8 +22,17 @@ function onLeave(event) {
 
 onMounted(() => {
   store.refreshSavedList();
+  const working = store.view === 'edit'
+    || store.inputDefinition.status === 'ready'
+    || store.outputDefinition.status === 'ready'
+    || !!store.partnerName;
+  if (working) studio.value = true;
   window.addEventListener('beforeunload', onLeave);
 });
+function closeStudio() {
+  if (store.view === 'edit') store.backToConfiguration();
+  studio.value = false;
+}
 onBeforeUnmount(() => window.removeEventListener('beforeunload', onLeave));
 </script>
 

@@ -46,6 +46,26 @@ function writeList(storage, list) {
   storage.setItem(LIBRARY_KEY, JSON.stringify(list));
 }
 
+export function transactionFromFileNames(...names) {
+  const text = names.filter(Boolean).join(' ');
+  const match = text.match(/(?:^|[^0-9])(\d{3})(?=[^0-9]|$)/);
+  return match ? match[1] : '';
+}
+
+export function describeSavedMapping(record) {
+  const inputName = record?.inputDefinition?.fileName || '';
+  const outputName = record?.outputDefinition?.fileName || '';
+  return {
+    id: record?.id || '',
+    name: record?.name || '',
+    partner: String(record?.partnerName || '').trim(),
+    partnerGsId: String(record?.partnerGsId || '').trim(),
+    transaction: String(record?.transactionCode || '').trim() || transactionFromFileNames(inputName, outputName),
+    files: [inputName || 'Input', outputName || 'Output'].join(' → '),
+    savedAt: record?.savedAt || ''
+  };
+}
+
 export function listSavedMappings(storage = defaultLocal()) {
   try {
     if (!storage) return memoryStore.get(LIBRARY_KEY) || [];

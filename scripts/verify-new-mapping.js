@@ -222,6 +222,8 @@ async function runAsyncChecks() {
   const saved = await persistence.saveMappingRecord(record, { storage, forceClient: true, saveUrl: 'http://127.0.0.1:9/save' });
   check(saved.ok && saved.mode === 'client', 'Client save succeeds without calling a server');
   check(persistence.listSavedMappings(storage).length === 1, 'Saved mappings can be reopened from the library');
+  check(persistence.transactionFromFileNames('amazon_204_inbound_204_x12_to_json_20261028.json') === '204', 'A transaction code is read from the definition file name');
+  check(persistence.describeSavedMapping({ partnerName: 'Amazon', transactionCode: '996', name: 'Amazon 996' }).transaction === '996', 'A saved mapping keeps the transaction entered for that partner');
 
   const failed = await persistence.saveMappingRecord(record, { storage, saveUrl: 'http://127.0.0.1:9/save' });
   check(!failed.ok && failed.mode === 'remote', 'A failed server save is reported as a failure');

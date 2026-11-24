@@ -74,3 +74,14 @@ export async function presignGet(key) {
   const fileBlob = await getObject(key)
   return URL.createObjectURL(fileBlob)
 }
+
+export async function listObjects(prefix) {
+  const endpoint = new URL(uploadUrl().replace(/uploadFile$/, 'listFiles'))
+  endpoint.searchParams.set('prefix', prefix)
+  const response = await fetch(endpoint.toString(), { method: 'POST' })
+  const text = await response.text()
+  let data = null
+  try { data = JSON.parse(text) } catch { data = null }
+  if (response.ok && Array.isArray(data)) return data
+  throw new Error((data && (data.message || data.error)) || text || 'S3 list failed')
+}
