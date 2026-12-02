@@ -58,6 +58,49 @@
             </div>
           </div>
 
+          <div class="file-details">
+            <label class="detail">
+              <span>Source Format</span>
+              <select :value="store.sourceFormat" aria-label="Source format" @change="onSourceFormat($event.target.value)">
+                <option value="">Select format</option>
+                <option v-for="format in definitionFormats" :key="'source-' + format" :value="format">{{ format }}</option>
+              </select>
+              <select v-if="store.sourceFormat === 'X12'" :value="store.sourceX12Version" aria-label="Source X12 version" @change="store.setFileDetails({ sourceX12Version: $event.target.value })">
+                <option value="">Select version</option>
+                <option v-for="version in x12Versions" :key="'source-ver-' + version" :value="version">{{ version }}</option>
+              </select>
+            </label>
+            <label class="detail">
+              <span>Target Format</span>
+              <select :value="store.targetFormat" aria-label="Target format" @change="onTargetFormat($event.target.value)">
+                <option value="">Select format</option>
+                <option v-for="format in definitionFormats" :key="'target-' + format" :value="format">{{ format }}</option>
+              </select>
+              <select v-if="store.targetFormat === 'X12'" :value="store.targetX12Version" aria-label="Target X12 version" @change="store.setFileDetails({ targetX12Version: $event.target.value })">
+                <option value="">Select version</option>
+                <option v-for="version in x12Versions" :key="'target-ver-' + version" :value="version">{{ version }}</option>
+              </select>
+            </label>
+            <label class="detail">
+              <span>Doc Identifier</span>
+              <input
+                :value="store.docIdentifier"
+                type="text"
+                maxlength="80"
+                placeholder="e.g. ShipmentOrder"
+                aria-label="Doc identifier"
+                @input="store.setFileDetails({ docIdentifier: $event.target.value })"
+              />
+            </label>
+            <label class="detail">
+              <span>Match to TMS Scheme</span>
+              <select :value="store.tmsScheme" aria-label="Match to TMS scheme" @change="store.setFileDetails({ tmsScheme: $event.target.value })">
+                <option value="">Select scheme</option>
+                <option v-for="scheme in tmsSchemes" :key="scheme.code" :value="scheme.code">{{ scheme.code }} — {{ scheme.name }}</option>
+              </select>
+            </label>
+          </div>
+
           <div class="file-cards">
             <article class="slot" :class="{ filled: inputReady }">
               <header>
@@ -225,7 +268,7 @@
       <EditMap embedded @back="tab = 'configure'" />
     </div>
 
-    <input ref="inputFile" class="hidden" type="file" accept=".json,.xml,.xlsx,.xls,.csv,.txt" @change="onPicked" />
+    <input ref="inputFile" class="hidden" type="file" :accept="definitionAccept" @change="onPicked" />
     <input ref="specFile" class="hidden" type="file" accept=".pdf,.doc,.docx,.md,.txt,.markdown" multiple @change="onSpecs" />
     <input ref="sampleFile" class="hidden" type="file" @change="onSample" />
 
@@ -267,6 +310,27 @@ const filesOpen = ref(true);
 const buildOpen = ref(false);
 const direction = ref('out');
 const definitionFormats = ['XML', 'X12', 'JSON', 'CSV', 'Flat File', 'EDIFACT', 'IDoc', 'HL7', 'TXT', 'Other'];
+const tmsSchemes = [
+  { code: '204', name: 'Load Tender' },
+  { code: '210', name: 'Freight Invoice' },
+  { code: '211', name: 'Bill of Lading' },
+  { code: '214', name: 'Shipment Status' },
+  { code: '215', name: 'Pickup Manifest' },
+  { code: '216', name: 'Pickup Notification' },
+  { code: '240', name: 'Package Status' },
+  { code: '300', name: 'Booking Request' },
+  { code: '301', name: 'Booking Confirmation' },
+  { code: '304', name: 'Shipping Instructions' },
+  { code: '309', name: 'Customs Manifest' },
+  { code: '310', name: 'Ocean Freight Invoice' },
+  { code: '315', name: 'Ocean Status' },
+  { code: '322', name: 'Terminal Activity' },
+  { code: '404', name: 'Rail Shipment Information' },
+  { code: '410', name: 'Rail Freight Invoice' },
+  { code: '856', name: 'Advance Ship Notice' },
+  { code: '990', name: 'Tender Response' },
+  { code: '997', name: 'Functional Acknowledgment' }
+];
 const x12Versions = [
   '003010', '003020', '003030', '003040', '003050', '003060', '003070',
   '004010', '004020', '004030', '004040', '004041', '004042', '004050', '004051', '004052', '004060',
@@ -278,6 +342,7 @@ const inputFormat = ref('');
 const outputFormat = ref('');
 const inputX12Version = ref('');
 const outputX12Version = ref('');
+let suppressFormatWatch = false;
 const partnerOptions = ref([]);
 const specDocs = ref([]);
 const samples = ref([{ id: 'sample-1', inputName: '', outputName: '' }]);
@@ -300,8 +365,7 @@ onMounted(async () => {
   const names = `${store.inputDefinition.fileName} ${store.outputDefinition.fileName}`.toLowerCase();
   if (names.includes('inbound')) direction.value = 'in';
   else if (names.includes('outbound')) direction.value = 'out';
-  if (!inputFormat.value) inputFormat.value = guessFormat(store.inputDefinition);
-  if (!outputFormat.value) outputFormat.value = guessFormat(store.outputDefinition);
+  restoreDefinitionFormats();
   try {
     const catalog = await fetchPartnerCatalog();
     partnerOptions.value = catalog.partners || [];
@@ -311,26 +375,91 @@ onMounted(async () => {
 });
 
 watch(() => store.inputDefinition.status, (status) => {
-  if (status === 'ready' && !inputFormat.value) inputFormat.value = guessFormat(store.inputDefinition);
+  if (status === 'ready' && !store.inputFormatPicked && !inputFormat.value) fillGuess('input');
 });
 watch(() => store.outputDefinition.status, (status) => {
-  if (status === 'ready' && !outputFormat.value) outputFormat.value = guessFormat(store.outputDefinition);
+  if (status === 'ready' && !store.outputFormatPicked && !outputFormat.value) fillGuess('output');
+});
+watch(inputFormat, (value) => rememberDefinitionFormat('input', value));
+watch(outputFormat, (value) => rememberDefinitionFormat('output', value));
+watch(inputX12Version, (value) => rememberDefinitionVersion('input', value));
+watch(outputX12Version, (value) => rememberDefinitionVersion('output', value));
+watch(() => store.inputFormatPicked, (picked) => {
+  if (!picked) fillGuess('input');
+});
+watch(() => store.outputFormatPicked, (picked) => {
+  if (!picked) fillGuess('output');
 });
 
+function restoreDefinitionFormats() {
+  suppressFormatWatch = true;
+  inputFormat.value = store.inputFormatPicked ? store.inputFormat : guessFormat(store.inputDefinition);
+  outputFormat.value = store.outputFormatPicked ? store.outputFormat : guessFormat(store.outputDefinition);
+  inputX12Version.value = store.inputX12Version || '';
+  outputX12Version.value = store.outputX12Version || '';
+  suppressFormatWatch = false;
+}
+function fillGuess(side) {
+  suppressFormatWatch = true;
+  if (side === 'input') {
+    inputFormat.value = guessFormat(store.inputDefinition);
+    inputX12Version.value = '';
+  } else {
+    outputFormat.value = guessFormat(store.outputDefinition);
+    outputX12Version.value = '';
+  }
+  suppressFormatWatch = false;
+}
+function rememberDefinitionFormat(side, value) {
+  if (suppressFormatWatch) return;
+  const version = value === 'X12' ? (side === 'input' ? inputX12Version.value : outputX12Version.value) : '';
+  if (side === 'input') {
+    if (value !== 'X12') inputX12Version.value = '';
+    store.setFileDetails({ inputFormat: value, inputFormatPicked: true, inputX12Version: version });
+    return;
+  }
+  if (value !== 'X12') outputX12Version.value = '';
+  store.setFileDetails({ outputFormat: value, outputFormatPicked: true, outputX12Version: version });
+}
+function rememberDefinitionVersion(side, value) {
+  if (suppressFormatWatch) return;
+  if (side === 'input') store.setFileDetails({ inputX12Version: value });
+  else store.setFileDetails({ outputX12Version: value });
+}
 function guessFormat(definition) {
-  const format = String(definition?.format || definition?.fileType || '').toLowerCase();
+  const format = String(definition?.format || '').toLowerCase();
+  const fileType = String(definition?.fileType || '').toLowerCase();
   if (!definition || definition.status !== 'ready') return '';
-  if (format.includes('json')) return 'JSON';
-  if (format.includes('xml')) return 'XML';
-  if (format.includes('csv')) return 'CSV';
-  if (format.includes('txt')) return 'TXT';
+  if (format.includes('x12') || fileType === 'x12') return 'X12';
+  if (format.includes('edifact') || fileType === 'edifact') return 'EDIFACT';
+  if (format.includes('hl7') || fileType === 'hl7') return 'HL7';
+  if (format.includes('idoc') || fileType === 'idoc') return 'IDoc';
+  if (format.includes('json') || fileType === 'json') return 'JSON';
+  if (format.includes('xml') || fileType === 'xml') return 'XML';
+  if (format.includes('csv') || fileType === 'csv') return 'CSV';
+  if (format.includes('flat') || fileType === 'dat' || fileType === 'flat') return 'Flat File';
+  if (format.includes('text') || format.includes('txt') || fileType === 'txt') return 'TXT';
+  if (fileType === 'edi') return 'X12';
   return '';
 }
+function onSourceFormat(value) {
+  store.setFileDetails({ sourceFormat: value });
+}
+function onTargetFormat(value) {
+  store.setFileDetails({ targetFormat: value });
+}
 function uploadHint(format) {
-  if (format === 'X12') return 'X12 uses a built-in definition. Upload a custom X12 spec only if needed.';
-  if (format === 'JSON') return 'Upload JSON Schema';
-  if (!format) return 'Select a type, then upload the definition';
-  return `Upload the ${format} definition`;
+  if (format === 'X12') return 'Upload an X12 file (.edi, .x12, .txt)';
+  if (format === 'EDIFACT') return 'Upload an EDIFACT file (.edi, .edifact, .txt)';
+  if (format === 'HL7') return 'Upload an HL7 file (.hl7, .txt)';
+  if (format === 'IDoc') return 'Upload an IDoc file (.idoc, .txt, .xml)';
+  if (format === 'XML') return 'Upload a sample XML document';
+  if (format === 'JSON') return 'Upload JSON or JSON Schema';
+  if (format === 'CSV') return 'Upload a CSV definition with Field Name and Path columns';
+  if (format === 'Flat File') return 'Upload a flat file (.txt, .dat, .flat)';
+  if (format === 'TXT') return 'Upload a text definition (.txt)';
+  if (format === 'Other') return 'Upload JSON, XML, EDI, HL7, IDoc, CSV, Excel, or text';
+  return 'Upload the definition file';
 }
 function partnerKey(partner) {
   return `${partner.PartnerName || ''}:${partner.partner_GSId || ''}`;
@@ -458,10 +587,11 @@ function confirmPending() {
 </script>
 
 <style scoped>
-.studio { display: flex; flex-direction: column; gap: 0; min-height: 0; flex: 1; background: #f4f7fb; border-radius: 16px; overflow: auto; }
+.studio { display: flex; flex-direction: column; gap: 0; min-height: 0; flex: 1; background: #f4f7fb; border-radius: 16px; overflow: hidden; }
 .top {
   display: flex; align-items: center; gap: 12px;
   padding: 14px 18px; background: #e7eef8;
+  flex: 0 0 auto; z-index: 4;
 }
 .back {
   display: inline-flex; align-items: center; gap: 4px;
@@ -493,8 +623,8 @@ function confirmPending() {
   border: 0; background: #2f6bff; color: #fff; border-radius: 8px;
   height: 34px; padding: 0 14px; font-size: 13px; font-weight: 650; cursor: pointer;
 }
-.panels { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
-.fold { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
+.panels { display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 28px; flex: 1; min-height: 0; overflow: auto; }
+.fold { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; flex: 0 0 auto; }
 .fold-head {
   width: 100%; display: flex; align-items: center; gap: 10px;
   border: 0; background: #fff; padding: 12px 14px; cursor: pointer; text-align: left;
@@ -509,6 +639,15 @@ function confirmPending() {
 .fold.open .chev { transform: rotate(180deg); }
 .fold-body { padding: 4px 14px 16px; }
 .schema-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin: 8px 0 12px; }
+.file-details { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 12px; }
+.detail { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.detail span { font-size: 11px; font-weight: 650; color: #64748b; }
+.detail select, .detail input {
+  width: 100%; height: 30px; border: 1px solid #e7e1d6; background: #fffdf8; color: #334155;
+  border-radius: 8px; padding: 0 8px; font-size: 12px; font-weight: 600;
+}
+.detail input::placeholder { color: #a8a29e; font-weight: 500; }
+.detail select { appearance: auto; }
 .schema-head h3, .samples h3, .build-card h3 { margin: 0; font-size: 14px; color: #1e293b; }
 .schema-head h3 span, .sample-head b { color: #dc2626; }
 .conversion {
@@ -577,11 +716,11 @@ function confirmPending() {
 .btn.danger { background: #e23b3b; }
 .btn.deploy { background: #0e8f6e; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.compose { min-height: 760px; flex: 1; padding: 12px; display: flex; flex-direction: column; }
-.compose :deep(.editor) { flex: 1; min-height: 720px; }
-.compose :deep(.workspace) { flex: 1; min-height: 640px; }
-.compose :deep(.panes) { min-height: 560px; }
-.compose :deep(.schema-pane) { min-height: 560px; }
+.compose { flex: 1; min-height: 0; padding: 12px 12px 8px; display: flex; flex-direction: column; overflow: hidden; }
+.compose :deep(.editor) { flex: 1; min-height: 0; overflow: hidden; }
+.compose :deep(.workspace) { flex: 1; min-height: 0; }
+.compose :deep(.panes) { min-height: 0; }
+.compose :deep(.schema-pane) { min-height: 0; }
 .hidden { display: none; }
 .preview-back { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: center; justify-content: center; z-index: 30; padding: 24px; }
 .preview-card { width: min(640px, 100%); max-height: 70vh; overflow: auto; background: #fff; border-radius: 14px; padding: 16px; }
@@ -589,8 +728,8 @@ function confirmPending() {
 .preview-card h3 { margin: 0; font-size: 16px; }
 .preview-card header button { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; height: 32px; padding: 0 10px; cursor: pointer; }
 @media (max-width: 992px) {
-  .file-cards, .build-grid { grid-template-columns: 1fr; }
-  .compose, .compose :deep(.editor), .compose :deep(.workspace), .compose :deep(.panes), .compose :deep(.schema-pane) { min-height: 420px; }
+  .file-cards, .build-grid, .file-details { grid-template-columns: 1fr; }
+  .compose, .compose :deep(.editor), .compose :deep(.workspace), .compose :deep(.panes), .compose :deep(.schema-pane) { min-height: 0; }
   .schema-head, .samples header, .top { flex-wrap: wrap; }
 }
 </style>

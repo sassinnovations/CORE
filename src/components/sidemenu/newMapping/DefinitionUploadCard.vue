@@ -59,7 +59,7 @@
 <script setup>
 import { computed, defineEmits, defineProps, ref } from 'vue';
 import DefinitionPreview from './DefinitionPreview.vue';
-import { SUPPORTED_FORMAT_LABEL, formatFileSize } from '@/services/mapping/schemaParserService';
+import { DEFINITION_ACCEPT, SUPPORTED_FORMAT_LABEL, formatFileSize } from '@/services/mapping/schemaParserService';
 
 const props = defineProps({
   title: { type: String, required: true },
@@ -74,7 +74,7 @@ const inputRef = ref(null);
 const dragDepth = ref(0);
 const localError = ref('');
 const titleId = `def-${Math.random().toString(36).slice(2, 8)}`;
-const accept = '.json,.xml,.xlsx,.xls,.csv,.txt';
+const accept = DEFINITION_ACCEPT;
 const supportedLabel = SUPPORTED_FORMAT_LABEL;
 const busy = computed(() => !!props.definition.activity);
 const showDropzone = computed(() => props.definition.status !== 'ready');

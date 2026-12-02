@@ -38,10 +38,11 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onLeave));
 
 <style scoped>
 .new-mapping {
-  height: calc(100vh - 180px);
-  min-height: 520px;
+  height: calc(100vh - 145px);
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 8px 4px 0;
+  padding: 8px 4px 8px;
+  overflow: hidden;
 }
 </style>

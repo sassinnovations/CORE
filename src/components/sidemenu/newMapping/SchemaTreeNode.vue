@@ -10,6 +10,7 @@
       :data-field-id="node.id"
       :title="rowTitle"
       @click="onSelect"
+      @contextmenu.prevent.stop="onContextMenu"
       @keydown.enter.prevent="onSelect"
       @keydown.space.prevent="onSelect"
     >
@@ -70,6 +71,9 @@ function onToggle() {
 }
 function onSelect() {
   ctx.select(props.node);
+}
+function onContextMenu(event) {
+  if (ctx.openMenu) ctx.openMenu(event, props.node);
 }
 </script>
 

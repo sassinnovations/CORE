@@ -37,6 +37,18 @@ export function emptySession() {
     partnerName: '',
     partnerGsId: '',
     transactionCode: '',
+    sourceFormat: '',
+    targetFormat: '',
+    sourceX12Version: '',
+    targetX12Version: '',
+    inputFormat: '',
+    outputFormat: '',
+    inputX12Version: '',
+    outputX12Version: '',
+    inputFormatPicked: false,
+    outputFormatPicked: false,
+    docIdentifier: '',
+    tmsScheme: '',
     nameTouched: false,
     savedId: null,
     isDirty: false,
@@ -154,6 +166,12 @@ export function hydrateSession(data) {
   session.partnerName = data.partnerName || '';
   session.partnerGsId = data.partnerGsId || '';
   session.transactionCode = data.transactionCode || '';
+  session.sourceFormat = data.sourceFormat || '';
+  session.targetFormat = data.targetFormat || '';
+  session.sourceX12Version = data.sourceX12Version || '';
+  session.targetX12Version = data.targetX12Version || '';
+  session.docIdentifier = data.docIdentifier || '';
+  session.tmsScheme = data.tmsScheme || '';
   session.nameTouched = Boolean(data.nameTouched);
   session.savedId = data.savedId || null;
   session.isDirty = Boolean(data.isDirty);
@@ -176,10 +194,22 @@ export function sessionPayload(state) {
     partnerName: state.partnerName,
     partnerGsId: state.partnerGsId,
     transactionCode: state.transactionCode,
+    sourceFormat: state.sourceFormat || '',
+    targetFormat: state.targetFormat || '',
+    sourceX12Version: state.sourceX12Version || '',
+    targetX12Version: state.targetX12Version || '',
+    docIdentifier: state.docIdentifier || '',
+    tmsScheme: state.tmsScheme || '',
     nameTouched: state.nameTouched,
     savedId: state.savedId,
     isDirty: state.isDirty,
     lastSavedAt: state.lastSavedAt,
+    inputFormat: state.inputFormat || '',
+    outputFormat: state.outputFormat || '',
+    inputX12Version: state.inputX12Version || '',
+    outputX12Version: state.outputX12Version || '',
+    inputFormatPicked: Boolean(state.inputFormatPicked),
+    outputFormatPicked: Boolean(state.outputFormatPicked),
     saveMode: state.saveMode,
     inputDefinition: {
       ...state.inputDefinition,

@@ -97,6 +97,7 @@ function formatWhen(value) {
   background: #fff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
+  flex-shrink: 0;
 }
 .crumbs { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #64748b; }
 .crumbs button { border: 0; background: transparent; color: #3a506b; cursor: pointer; padding: 0; }

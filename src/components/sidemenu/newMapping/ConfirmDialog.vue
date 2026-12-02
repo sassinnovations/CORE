@@ -29,7 +29,9 @@ const titleId = `nm-dialog-${Math.random().toString(36).slice(2, 8)}`;
 .nm-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
   z-index: 1200;
   display: flex;
   align-items: center;
@@ -56,21 +58,27 @@ const titleId = `nm-dialog-${Math.random().toString(36).slice(2, 8)}`;
 }
 .nm-dialog-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 18px;
+  margin: 18px -22px -18px;
+  padding: 8px 16px;
+  border-top: 1px solid #cbd5e1;
 }
 .nm-btn {
-  border-radius: 8px;
-  height: 34px;
-  padding: 0 14px;
-  font-size: 13px;
+  height: 36px;
+  min-width: 96px;
+  border-radius: 7px;
+  padding: 0 16px;
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: uppercase;
   cursor: pointer;
 }
 .nm-btn-ghost {
   background: #fff;
-  border: 1px solid #cbd5e1;
-  color: #334155;
+  border: 1px solid #455a64;
+  color: #455a64;
 }
 .nm-btn-primary {
   background: #3a506b;

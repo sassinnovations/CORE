@@ -141,8 +141,6 @@ const activeTab = ref('mrs')
 
 // Handle file upload
 const handleFileUpload = (event, type) => {
-    // eslint-disable-next-line no-debugger
-debugger;
   const uploadedFile = event.target.files[0];
   // Check if a file is selected before proceeding
   if (!uploadedFile) {
@@ -204,24 +202,31 @@ debugger;
   // readFile(uploadedFile); // Read the uploaded file
 };
 // Submit file and enable table
-const submitFile =  (newData) => {
-  console.log(newData,'ddddddddddddddd')
-  const newItem = ref({
+const submitFile = () => {
+  const missing = [
+    !mrsFile.value && 'MRS file',
+    !inputFile.value && 'input file',
+    !outputFile.value && 'output file'
+  ].filter(Boolean);
+  if (missing.length) {
+    isSubmitted.value = false;
+    toast.error(`Select the ${missing.join(', ')} before uploading.`, {
+      position: 'top-right',
+      autoClose: 2000
+    });
+    return;
+  }
+  const newItem = {
     mrsFileName: mrsFile.value.name,
     inputFileName: inputFile.value.name,
     outputFileName: outputFile.value.name,
-    mrsFile:mrsFile.value,
+    mrsFile: mrsFile.value,
     inputFile: inputFile.value,
     outputFile: outputFile.value,
-    status: 'pending',
-  });
-  console.log(newItem,'iiiiiiiiiiiiiiiiii')
-  if (!mrsFile.value || !inputFile.value || !outputFile.value) {
-    isSubmitted.value=false;
-    return
-  }
+    status: 'pending'
+  };
   isSubmitted.value = true;
-  store.getTokenAndSubmitFiles(newItem.value)
+  store.getTokenAndSubmitFiles(newItem);
 };
 const tabs = ref([
   { title: "MRS File", key: "mrs" },

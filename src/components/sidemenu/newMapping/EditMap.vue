@@ -45,7 +45,6 @@
       @select-source="store.selectField('source', $event.id)"
       @select-target="store.selectField('target', $event.id)"
       @select-mapping="store.selectMapping"
-      @remove-mapping="store.removeMapping"
     />
     <MappingPreview :open="previewOpen" :mappings="store.mappings" @close="previewOpen = false" />
     <ConfirmDialog
@@ -143,4 +142,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   background: transparent;
   padding: 0;
 }
+.editor :deep(.toolbar),
+.editor :deep(.nm-validation) { flex-shrink: 0; }
 </style>

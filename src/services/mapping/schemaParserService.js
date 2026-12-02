@@ -2,8 +2,23 @@ import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
 import { xml2js } from 'xml-js';
 
-export const SUPPORTED_EXTENSIONS = ['json', 'xml', 'xlsx', 'xls', 'csv', 'txt'];
-export const SUPPORTED_FORMAT_LABEL = 'JSON, XML, Excel (.xlsx, .xls), CSV, TXT';
+export const FORMAT_EXTENSIONS = {
+  XML: ['xml'],
+  X12: ['edi', 'x12', 'txt'],
+  JSON: ['json'],
+  CSV: ['csv'],
+  'Flat File': ['txt', 'dat', 'flat'],
+  EDIFACT: ['edi', 'edifact', 'txt'],
+  IDoc: ['idoc', 'txt', 'xml'],
+  HL7: ['hl7', 'txt'],
+  TXT: ['txt'],
+  Other: ['json', 'xml', 'csv', 'txt', 'dat', 'flat', 'edi', 'x12', 'edifact', 'idoc', 'hl7', 'xlsx', 'xls']
+};
+export const SUPPORTED_EXTENSIONS = Array.from(new Set(
+  Object.values(FORMAT_EXTENSIONS).reduce((all, extensions) => all.concat(extensions), [])
+));
+export const SUPPORTED_FORMAT_LABEL = 'JSON, XML, Excel (.xlsx, .xls), CSV, TXT, EDI (.edi, .x12, .edifact), HL7 (.hl7), IDoc (.idoc), Flat File (.dat, .flat)';
+export const DEFINITION_ACCEPT = SUPPORTED_EXTENSIONS.map((extension) => `.${extension}`).join(',');
 export const MAX_DEFINITION_BYTES = 20 * 1024 * 1024;
 
 const NAME_HEADERS = [
@@ -118,26 +133,40 @@ export function parseDefinitionText({ text, fileName, role }) {
   if (!body.trim()) throw new Error('The file is empty.');
   const rootName = fileBaseName(fileName);
 
+  if (extension === 'idoc' && looksLikeXml(body)) {
+    return finish(parseXmlText(body, rootName), 'IDoc', role, fileName);
+  }
   if (extension === 'json' || looksLikeJson(body)) {
     return finish(parseJsonText(body, rootName), 'JSON', role, fileName);
   }
   if (extension === 'xml' || looksLikeXml(body)) {
     return finish(parseXmlText(body, rootName), 'XML', role, fileName);
   }
-  if (extension === 'txt') {
-    const commentStripped = body
-      .split(/\r?\n/)
-      .filter((line) => {
-        const trimmed = line.trim();
-        return trimmed && !trimmed.startsWith('#') && !trimmed.startsWith('//');
-      })
-      .join('\n');
+
+  const message = readInterchange(body, extension, rootName);
+  if (message) return finish(message.result, message.format, role, fileName);
+  if (extension === 'edi' || extension === 'x12' || extension === 'edifact' || extension === 'hl7' || extension === 'idoc') {
+    throw new Error(interchangeError(extension));
+  }
+
+  if (extension === 'txt' || extension === 'dat' || extension === 'flat') {
+    const commentStripped = stripCommentLines(body);
     if (!commentStripped.trim()) throw new Error('The file is empty.');
     if (looksLikeJson(commentStripped)) return finish(parseJsonText(commentStripped, rootName), 'JSON', role, fileName);
     if (looksLikeXml(commentStripped)) return finish(parseXmlText(commentStripped, rootName), 'XML', role, fileName);
-    return finish(parseTabularText(commentStripped, rootName, 'txt'), 'Text', role, fileName);
+    const commentedMessage = readInterchange(commentStripped, extension, rootName);
+    if (commentedMessage) return finish(commentedMessage.result, commentedMessage.format, role, fileName);
+    const kind = extension === 'txt' ? 'txt' : 'flat';
+    try {
+      return finish(parseTabularText(commentStripped, rootName, kind), extension === 'txt' ? 'Text' : 'Flat File', role, fileName);
+    } catch (error) {
+      if (extension === 'txt') throw error;
+      const sample = tryDelimitedSample(commentStripped, rootName);
+      if (sample) return finish(sample, 'Flat File', role, fileName);
+      throw error;
+    }
   }
-  return finish(parseTabularText(body, rootName, extension || 'csv'), extension === 'txt' ? 'Text' : 'CSV', role, fileName);
+  return finish(parseTabularText(body, rootName, extension || 'csv'), 'CSV', role, fileName);
 }
 
 function assertRole(role) {
@@ -454,6 +483,443 @@ function mergeXmlValues(items) {
   return merged;
 }
 
+const X12_ENVELOPES = {
+  open: { ISA: 'ISA', GS: 'GS', ST: 'ST' },
+  close: { IEA: 'ISA', GE: 'GS', SE: 'ST' }
+};
+const EDIFACT_ENVELOPES = {
+  open: { UNB: 'UNB', UNG: 'UNG', UNH: 'UNH' },
+  close: { UNZ: 'UNB', UNE: 'UNG', UNT: 'UNH' }
+};
+
+function stripCommentLines(body) {
+  return String(body || '')
+    .split(/\r?\n/)
+    .filter((line) => {
+      const trimmed = line.trim();
+      return trimmed && !trimmed.startsWith('#') && !trimmed.startsWith('//');
+    })
+    .join('\n');
+}
+
+function interchangeError(extension) {
+  if (extension === 'hl7') return 'This HL7 file could not be read. It should start with an MSH segment.';
+  if (extension === 'idoc') return 'This IDoc file could not be read. It should be an SAP IDoc or IDoc XML.';
+  if (extension === 'x12') return 'This X12 file could not be read. It should start with an ISA segment.';
+  if (extension === 'edifact') return 'This EDIFACT file could not be read. It should start with a UNA or UNB segment.';
+  return 'This EDI file could not be read. It should be an X12 message starting with ISA, or an EDIFACT message starting with UNA or UNB.';
+}
+
+function readInterchange(text, extension, rootName) {
+  const sniffable = ['edi', 'x12', 'edifact', 'hl7', 'idoc', 'txt', 'dat', 'flat', ''];
+  if (!sniffable.includes(extension)) return null;
+  const trimmed = String(text || '').trim();
+  if (extension === 'x12') return wrapMessage(parseX12Text(trimmed, rootName, false), 'X12');
+  if (extension === 'edifact') return wrapMessage(parseEdifactText(trimmed, rootName), 'EDIFACT');
+  if (extension === 'hl7') return wrapMessage(parseHl7Text(trimmed, rootName), 'HL7');
+  if (extension === 'idoc') return wrapMessage(parseIdocText(trimmed, rootName), 'IDoc');
+  if (extension === 'edi') {
+    if (looksLikeX12(trimmed)) return wrapMessage(parseX12Text(trimmed, rootName, false), 'X12');
+    if (looksLikeEdifact(trimmed)) return wrapMessage(parseEdifactText(trimmed, rootName), 'EDIFACT');
+    if (looksLikeHl7(trimmed)) return wrapMessage(parseHl7Text(trimmed, rootName), 'HL7');
+    return null;
+  }
+  if (looksLikeX12(trimmed)) return wrapMessage(parseX12Text(trimmed, rootName, true), 'X12');
+  if (looksLikeEdifact(trimmed)) return wrapMessage(parseEdifactText(trimmed, rootName), 'EDIFACT');
+  if (looksLikeHl7(trimmed)) return wrapMessage(parseHl7Text(trimmed, rootName), 'HL7');
+  if (looksLikeIdoc(trimmed)) return wrapMessage(parseIdocText(trimmed, rootName), 'IDoc');
+  return null;
+}
+
+function wrapMessage(result, format) {
+  return result ? { result, format } : null;
+}
+
+function looksLikeX12(text) {
+  return /^ISA[^\sA-Za-z0-9]/.test(String(text || '').trim());
+}
+
+function looksLikeEdifact(text) {
+  const trimmed = String(text || '').trim();
+  return trimmed.startsWith('UNA') || /^UNB[^\sA-Za-z0-9]/.test(trimmed);
+}
+
+function looksLikeHl7(text) {
+  return /^MSH[^\sA-Za-z0-9]/.test(String(text || '').trim());
+}
+
+function looksLikeIdoc(text) {
+  const line = String(text || '').trim().split(/\r\n|\n|\r/).find((item) => item.trim());
+  if (!line) return false;
+  return /^EDI_DC40(?:\s|$)/.test(line) || /^E[12][A-Z0-9]{4,}(?:\s|$)/.test(line);
+}
+
+function isDelimiter(char) {
+  return !!char && !/[A-Za-z0-9\s]/.test(char);
+}
+
+function parseX12Text(text, rootName, strict) {
+  const segments = tokenizeX12(text, strict);
+  if (!segments) return null;
+  const warnings = [];
+  return { schema: schemaFromSegments(segments, rootName, X12_ENVELOPES, warnings), warnings };
+}
+
+function tokenizeX12(text, strict) {
+  const body = String(text || '').trim();
+  if (!looksLikeX12(body)) return null;
+  const elementSep = body[3];
+  if (strict && elementSep !== '*' && elementSep !== '|' && elementSep !== '\u001D') return null;
+  let separatorAt = 3;
+  for (let count = 1; count < 16; count += 1) {
+    separatorAt = body.indexOf(elementSep, separatorAt + 1);
+    if (separatorAt === -1) return null;
+  }
+  const componentSep = body[separatorAt + 1];
+  const segmentTerm = body[separatorAt + 2];
+  if (!componentSep || !isDelimiter(segmentTerm) || segmentTerm === elementSep) return null;
+  if (strict && !['~', '\n', '\r', '\'', '\u001C'].includes(segmentTerm)) return null;
+  const segments = splitReleased(body, segmentTerm, '')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => tokenizeSegment(part, elementSep, componentSep, ''))
+    .filter(Boolean);
+  if (!segments.length || segments[0].id !== 'ISA') return null;
+  return segments;
+}
+
+function parseEdifactText(text, rootName) {
+  const segments = tokenizeEdifact(text);
+  if (!segments) return null;
+  const warnings = [];
+  return { schema: schemaFromSegments(segments, rootName, EDIFACT_ENVELOPES, warnings), warnings };
+}
+
+function tokenizeEdifact(text) {
+  let body = String(text || '').trim();
+  let componentSep = ':';
+  let elementSep = '+';
+  let release = '?';
+  let segmentTerm = '\'';
+  if (body.startsWith('UNA')) {
+    if (body.length < 9) return null;
+    componentSep = body[3];
+    elementSep = body[4];
+    release = body[6];
+    segmentTerm = body[8];
+    if (!isDelimiter(elementSep) || !isDelimiter(segmentTerm)) return null;
+    body = body.slice(9).trim();
+  } else if (!looksLikeEdifact(body)) {
+    return null;
+  }
+  const segments = splitReleased(body, segmentTerm, release)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => tokenizeSegment(part, elementSep, componentSep, release))
+    .filter(Boolean);
+  if (!segments.length || segments[0].id !== 'UNB') return null;
+  return segments;
+}
+
+function tokenizeSegment(raw, elementSep, componentSep, release) {
+  const parts = splitReleased(raw, elementSep, release);
+  const id = String(parts.shift() || '').trim();
+  if (!/^[A-Z][A-Z0-9]{1,9}$/.test(id)) return null;
+  while (parts.length && parts[parts.length - 1] === '') parts.pop();
+  return {
+    id,
+    elements: parts.map((part) => splitComponents(part, componentSep, release))
+  };
+}
+
+function splitComponents(value, componentSep, release) {
+  if (!componentSep || value === componentSep || !String(value).includes(componentSep)) return [value];
+  const parts = splitReleased(value, componentSep, release);
+  return parts.length ? parts : [value];
+}
+
+function splitReleased(text, separator, release) {
+  if (!separator) return [String(text || '')];
+  const parts = [];
+  let current = '';
+  const source = String(text || '');
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (release && char === release) {
+      if (index + 1 < source.length) {
+        current += source[index + 1];
+        index += 1;
+      }
+      continue;
+    }
+    if (char === separator) {
+      parts.push(current);
+      current = '';
+      continue;
+    }
+    current += char;
+  }
+  parts.push(current);
+  return parts;
+}
+
+function schemaFromSegments(segments, rootName, envelopes, warnings) {
+  const root = createNode(rootName, rootName, 'object');
+  const stack = [{ node: root, tag: '' }];
+  segments.forEach((segment) => {
+    const closeTag = envelopes.close[segment.id];
+    if (closeTag) {
+      let frameIndex = stack.length - 1;
+      while (frameIndex > 0 && stack[frameIndex].tag !== closeTag) frameIndex -= 1;
+      const parent = frameIndex > 0 ? stack[frameIndex].node : stack[stack.length - 1].node;
+      addSegmentNode(parent, segment);
+      if (frameIndex > 0) {
+        if (stack.length - frameIndex > 1) {
+          warnings.push(`Segment ${segment.id} closed ${closeTag} while inner segments were still open.`);
+        }
+        stack.splice(frameIndex);
+      }
+      return;
+    }
+    const parent = stack[stack.length - 1].node;
+    const node = addSegmentNode(parent, segment);
+    if (envelopes.open[segment.id]) stack.push({ node, tag: segment.id });
+  });
+  if (stack.length > 1) warnings.push('The file ended before every envelope segment was closed.');
+  if (!root.children.length) throw new Error('No fields were found in this definition.');
+  return root;
+}
+
+function addSegmentNode(parent, segment) {
+  const existing = (parent.children || []).find((child) => child.segment === segment.id);
+  if (existing) {
+    existing.repeating = true;
+    mergeSegmentElements(existing, segment);
+    return existing;
+  }
+  const path = `${parent.path}.${segment.id}`;
+  const node = createNode(segment.id, path, 'object');
+  node.segment = segment.id;
+  node.children = buildElementNodes(segment, path);
+  parent.children.push(node);
+  return node;
+}
+
+function buildElementNodes(segment, parentPath) {
+  return segment.elements.map((parts, index) => elementNode(segment.id, index, parts, parentPath));
+}
+
+function elementNode(segmentId, index, parts, parentPath) {
+  const name = `${segmentId}${String(index + 1).padStart(2, '0')}`;
+  const path = `${parentPath}.${name}`;
+  if (parts.length > 1) {
+    const node = createNode(name, path, 'object');
+    node.segment = name;
+    node.children = parts.map((part, partIndex) => {
+      const sub = `${name}${String(partIndex + 1).padStart(2, '0')}`;
+      return createNode(sub, `${path}.${sub}`, 'string');
+    });
+    return node;
+  }
+  const node = createNode(name, path, 'string');
+  node.segment = name;
+  return node;
+}
+
+function mergeSegmentElements(node, segment) {
+  segment.elements.forEach((parts, index) => {
+    const name = `${segment.id}${String(index + 1).padStart(2, '0')}`;
+    const child = node.children.find((item) => item.name === name);
+    if (!child) {
+      node.children.push(elementNode(segment.id, index, parts, node.path));
+      return;
+    }
+    if (parts.length > 1 && (!child.children || !child.children.length)) {
+      const replacement = elementNode(segment.id, index, parts, node.path);
+      node.children.splice(node.children.indexOf(child), 1, replacement);
+      return;
+    }
+    if (parts.length > 1) {
+      parts.forEach((part, partIndex) => {
+        const sub = `${child.name}${String(partIndex + 1).padStart(2, '0')}`;
+        if (!child.children.find((item) => item.name === sub)) {
+          child.children.push(createNode(sub, `${child.path}.${sub}`, 'string'));
+        }
+      });
+    }
+  });
+}
+
+function parseHl7Text(text, rootName) {
+  const lines = String(text || '').trim().split(/\r\n|\n|\r/).map((line) => line.trim()).filter(Boolean);
+  if (!lines.length || !looksLikeHl7(lines[0]) || lines[0].length < 8) return null;
+  const fieldSep = lines[0][3];
+  const encoding = splitHl7(lines[0], fieldSep, '\\')[1] || '^~\\&';
+  const componentSep = encoding[0] || '^';
+  const repetitionSep = encoding[1] || '~';
+  const escapeChar = encoding[2] || '\\';
+  const subSep = encoding[3] || '&';
+  const segments = lines.map((line) => tokenizeHl7Segment(line, fieldSep, componentSep, repetitionSep, escapeChar)).filter(Boolean);
+  if (!segments.length || segments[0].id !== 'MSH') return null;
+  return { schema: schemaFromHl7(segments, rootName, subSep), warnings: [] };
+}
+
+function tokenizeHl7Segment(line, fieldSep, componentSep, repetitionSep, escapeChar) {
+  const raw = splitHl7(line, fieldSep, escapeChar);
+  const id = raw[0];
+  if (!/^[A-Z][A-Z0-9]{1,9}$/.test(id)) return null;
+  const values = id === 'MSH' ? [fieldSep].concat(raw.slice(1)) : raw.slice(1);
+  while (values.length && values[values.length - 1] === '') values.pop();
+  return {
+    id,
+    elements: values.map((value, index) => {
+      if (id === 'MSH' && index < 2) return { components: [value], repeating: false };
+      const repetitions = splitHl7(value, repetitionSep, escapeChar);
+      const components = splitHl7(repetitions[0] || '', componentSep, escapeChar);
+      while (components.length > 1 && components[components.length - 1] === '') components.pop();
+      return { components, repeating: repetitions.length > 1 };
+    })
+  };
+}
+
+function splitHl7(text, separator, escapeChar) {
+  if (!separator) return [String(text || '')];
+  const parts = [];
+  let current = '';
+  const source = String(text || '');
+  for (let index = 0; index < source.length; index += 1) {
+    if (escapeChar && source[index] === escapeChar) {
+      const end = source.indexOf(escapeChar, index + 1);
+      if (end !== -1) {
+        current += source.slice(index, end + 1);
+        index = end;
+        continue;
+      }
+    }
+    if (source[index] === separator) {
+      parts.push(current);
+      current = '';
+      continue;
+    }
+    current += source[index];
+  }
+  parts.push(current);
+  return parts;
+}
+
+function schemaFromHl7(segments, rootName, subSep) {
+  const root = createNode(rootName, rootName, 'object');
+  segments.forEach((segment) => {
+    const existing = root.children.find((child) => child.segment === segment.id);
+    if (existing) {
+      existing.repeating = true;
+      mergeHl7Fields(existing, segment, subSep);
+      return;
+    }
+    const path = `${root.path}.${segment.id}`;
+    const node = createNode(segment.id, path, 'object');
+    node.segment = segment.id;
+    node.children = segment.elements.map((field, index) => hl7FieldNode(segment.id, index, field, path, subSep));
+    root.children.push(node);
+  });
+  if (!root.children.length) throw new Error('No fields were found in this definition.');
+  return root;
+}
+
+function mergeHl7Fields(node, segment, subSep) {
+  segment.elements.forEach((field, index) => {
+    const name = `${segment.id}-${index + 1}`;
+    if (!node.children.find((child) => child.name === name)) {
+      node.children.push(hl7FieldNode(segment.id, index, field, node.path, subSep));
+    }
+  });
+}
+
+function hl7FieldNode(segmentId, index, field, parentPath, subSep) {
+  const name = `${segmentId}-${index + 1}`;
+  const path = `${parentPath}.${name}`;
+  const components = field.components || [''];
+  const hasSubcomponents = components.some((component) => subSep && String(component).includes(subSep));
+  if (components.length <= 1 && !hasSubcomponents) {
+    const node = createNode(name, path, 'string');
+    node.repeating = Boolean(field.repeating);
+    return node;
+  }
+  const node = createNode(name, path, 'object');
+  node.repeating = Boolean(field.repeating);
+  node.children = components.map((component, componentIndex) => {
+    const subName = `${name}.${componentIndex + 1}`;
+    const subPath = `${path}.${subName}`;
+    const pieces = subSep ? String(component).split(subSep) : [component];
+    if (pieces.length > 1) {
+      const subNode = createNode(subName, subPath, 'object');
+      subNode.children = pieces.map((piece, pieceIndex) => {
+        const pieceName = `${subName}.${pieceIndex + 1}`;
+        return createNode(pieceName, `${subPath}.${pieceName}`, 'string');
+      });
+      return subNode;
+    }
+    return createNode(subName, subPath, 'string');
+  });
+  return node;
+}
+
+function parseIdocText(text, rootName) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return null;
+  if (looksLikeXml(trimmed)) return parseXmlText(trimmed, rootName);
+  const segments = trimmed.split(/\r\n|\n|\r/).map((line) => {
+    const match = line.trimEnd().match(/^([A-Z][A-Z0-9_]{2,29})(?:\s+(.*))?$/);
+    if (!match) return null;
+    const rest = match[2] || '';
+    let values = [];
+    if (rest.includes('\t')) values = rest.split('\t');
+    else if (rest.includes('|')) values = rest.split('|');
+    else if (rest.includes(';')) values = rest.split(';');
+    else if (rest) values = [rest];
+    while (values.length && String(values[values.length - 1]).trim() === '') values.pop();
+    return { id: match[1], elements: values.map((value) => [String(value).trim()]) };
+  }).filter(Boolean);
+  if (!segments.length) return null;
+  return {
+    schema: schemaFromSegments(segments, rootName, { open: {}, close: {} }, []),
+    warnings: []
+  };
+}
+
+function tryDelimitedSample(text, rootName) {
+  const parsed = Papa.parse(text, {
+    header: false,
+    skipEmptyLines: 'greedy',
+    delimitersToGuess: [',', '\t', '|', ';']
+  });
+  const rows = (parsed.data || []).map((row) => (Array.isArray(row) ? row : [row]));
+  if (rows.length < 2) return null;
+  const headers = rows[0].map((cell) => String(cell || '').trim());
+  const named = headers.filter(Boolean);
+  if (named.length < 2 || new Set(named).size !== named.length) return null;
+  const entries = headers.map((name, index) => ({
+    name,
+    path: '',
+    type: inferColumnType(rows.slice(1).map((row) => row[index])),
+    parent: '',
+    repeating: false,
+    required: false,
+    description: ''
+  })).filter((entry) => entry.name);
+  if (entries.length < 2) return null;
+  return {
+    schema: schemaFromFlat(entries, rootName),
+    warnings: ['Field names were taken from the first row of the flat file.']
+  };
+}
+
+function inferColumnType(values) {
+  const present = values.map((value) => String(value == null ? '' : value).trim()).filter(Boolean);
+  if (present.length && present.every((value) => /^-?\d+(\.\d+)?$/.test(value))) return 'number';
+  return 'string';
+}
+
 function parseTabularText(text, rootName, kind) {
   const parsed = Papa.parse(text, {
     header: false,
@@ -479,7 +945,7 @@ function parseTabularText(text, rootName, kind) {
 function tabularError(rows, kind) {
   const header = (rows[0] || []).map((cell) => String(cell || '').trim()).filter(Boolean).slice(0, 8);
   const found = header.length ? header.join(', ') : 'no columns';
-  const label = kind === 'txt' ? 'text file' : 'table';
+  const label = kind === 'txt' ? 'text file' : (kind === 'flat' ? 'flat file' : 'table');
   return `This ${label} does not use a recognized definition layout. Found columns: ${found}. Include Field Name, Path, or Parent columns, or upload JSON or XML.`;
 }
 

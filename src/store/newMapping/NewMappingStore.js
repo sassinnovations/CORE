@@ -1,6 +1,14 @@
 import { defineStore } from 'pinia';
-import { parseDefinitionFile, fileBaseName } from '@/services/mapping/schemaParserService';
+import { parseDefinitionFile, fileBaseName, countFields } from '@/services/mapping/schemaParserService';
 import { createMapping, editorBinding, findNode, reconcileMappings } from '@/services/mapping/mappingService';
+import {
+  insertSchemaChild,
+  insertSchemaSpecs,
+  pasteSchemaNode,
+  removeSchemaField,
+  updateSchemaField,
+  updateSchemaRule
+} from '@/services/mapping/schemaEditService';
 import {
   applyParsedDefinition,
   attachDefaultSchema,
@@ -66,6 +74,19 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.saveStatus = this.saveStatus === 'saved' ? 'idle' : this.saveStatus;
       this.persistSession();
     },
+    setFileDetails(details) {
+      const next = { ...details };
+      if (Object.prototype.hasOwnProperty.call(next, 'sourceFormat') && next.sourceFormat !== 'X12') next.sourceX12Version = '';
+      if (Object.prototype.hasOwnProperty.call(next, 'targetFormat') && next.targetFormat !== 'X12') next.targetX12Version = '';
+      if (Object.prototype.hasOwnProperty.call(next, 'inputFormat') && next.inputFormat !== 'X12') next.inputX12Version = '';
+      if (Object.prototype.hasOwnProperty.call(next, 'outputFormat') && next.outputFormat !== 'X12') next.outputX12Version = '';
+      Object.keys(next).forEach((key) => {
+        this[key] = next[key];
+      });
+      this.isDirty = true;
+      this.saveStatus = this.saveStatus === 'saved' ? 'idle' : this.saveStatus;
+      this.persistSession();
+    },
     setMappingContext({ partnerName, partnerGsId, transactionCode }) {
       this.partnerName = partnerName;
       this.partnerGsId = partnerGsId ?? '';
@@ -85,6 +106,18 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.partnerName = next.partnerName;
       this.partnerGsId = next.partnerGsId;
       this.transactionCode = next.transactionCode;
+      this.sourceFormat = next.sourceFormat;
+      this.targetFormat = next.targetFormat;
+      this.sourceX12Version = next.sourceX12Version;
+      this.targetX12Version = next.targetX12Version;
+      this.inputFormat = next.inputFormat;
+      this.outputFormat = next.outputFormat;
+      this.inputX12Version = next.inputX12Version;
+      this.outputX12Version = next.outputX12Version;
+      this.inputFormatPicked = next.inputFormatPicked;
+      this.outputFormatPicked = next.outputFormatPicked;
+      this.docIdentifier = next.docIdentifier;
+      this.tmsScheme = next.tmsScheme;
       this.nameTouched = next.nameTouched;
       this.savedId = next.savedId;
       this.isDirty = next.isDirty;
@@ -232,6 +265,53 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.persistSession();
       return result;
     },
+    editSchemaField(side, id, patch) {
+      this.replaceSchema(side, (schema) => updateSchemaField(schema, id, patch));
+    },
+    saveSchemaRule(side, id, rule) {
+      this.replaceSchema(side, (schema) => updateSchemaRule(schema, id, rule));
+    },
+    clearSchemaRule(side, id) {
+      this.replaceSchema(side, (schema) => updateSchemaRule(schema, id, null));
+    },
+    insertSchemaNode(side, parentId, kind) {
+      this.replaceSchema(side, (schema) => insertSchemaChild(schema, parentId, kind));
+    },
+    addSchemaChildren(side, parentId, specs) {
+      this.replaceSchema(side, (schema) => insertSchemaSpecs(schema, parentId, specs));
+    },
+    pasteSchemaNode(side, targetId, clipboard, position) {
+      this.replaceSchema(side, (schema) => pasteSchemaNode(schema, targetId, clipboard, position));
+    },
+    deleteSchemaField(side, id) {
+      const slot = side === 'source' ? 'inputDefinition' : 'outputDefinition';
+      const current = this[slot]?.schema;
+      if (!current) return;
+      const result = removeSchemaField(current, id);
+      if (!result.removedIds.length) return;
+      this.replaceSchema(side, () => result.schema, result.removedIds);
+    },
+    replaceSchema(side, build, removedIds = []) {
+      const slot = side === 'source' ? 'inputDefinition' : 'outputDefinition';
+      const current = this[slot]?.schema;
+      if (!current) return;
+      const nextSchema = build(current);
+      if (!nextSchema) return;
+      this[slot] = { ...this[slot], schema: nextSchema, fieldCount: countFields(nextSchema) };
+      const removed = new Set(removedIds);
+      if (removed.size) {
+        this.mappings = this.mappings.filter((item) => !removed.has(item.sourceFieldId) && !removed.has(item.targetFieldId));
+        if (removed.has(this.selectedSourceId)) this.selectedSourceId = null;
+        if (removed.has(this.selectedTargetId)) this.selectedTargetId = null;
+        if (this.selectedMappingId && !this.mappings.some((item) => item.id === this.selectedMappingId)) {
+          this.selectedMappingId = null;
+        }
+      }
+      this.mappings = reconcileMappings(this.mappings, this.inputDefinition.schema, this.outputDefinition.schema);
+      this.isDirty = true;
+      this.saveStatus = this.saveStatus === 'saved' ? 'idle' : this.saveStatus;
+      this.persistSession();
+    },
     removeMapping(id) {
       const next = this.mappings.filter((item) => item.id !== id);
       if (next.length === this.mappings.length) return;
@@ -284,6 +364,18 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
         partnerName: String(this.partnerName || '').trim(),
         partnerGsId: String(this.partnerGsId || '').trim(),
         transactionCode: String(this.transactionCode || '').trim(),
+        sourceFormat: this.sourceFormat || '',
+        targetFormat: this.targetFormat || '',
+        sourceX12Version: this.sourceX12Version || '',
+        targetX12Version: this.targetX12Version || '',
+        inputFormat: this.inputFormat || '',
+        outputFormat: this.outputFormat || '',
+        inputX12Version: this.inputX12Version || '',
+        outputX12Version: this.outputX12Version || '',
+        inputFormatPicked: Boolean(this.inputFormatPicked),
+        outputFormatPicked: Boolean(this.outputFormatPicked),
+        docIdentifier: String(this.docIdentifier || '').trim(),
+        tmsScheme: this.tmsScheme || '',
         savedAt: new Date().toISOString(),
         inputDefinition: { ...this.inputDefinition, activity: null, progress: 0, pendingFileName: '' },
         outputDefinition: { ...this.outputDefinition, activity: null, progress: 0, pendingFileName: '' },
@@ -318,6 +410,18 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.partnerName = record.partnerName || '';
       this.partnerGsId = record.partnerGsId || '';
       this.transactionCode = record.transactionCode || '';
+      this.sourceFormat = record.sourceFormat || '';
+      this.targetFormat = record.targetFormat || '';
+      this.sourceX12Version = record.sourceX12Version || '';
+      this.targetX12Version = record.targetX12Version || '';
+      this.inputFormat = record.inputFormat || '';
+      this.outputFormat = record.outputFormat || '';
+      this.inputX12Version = record.inputX12Version || '';
+      this.outputX12Version = record.outputX12Version || '';
+      this.inputFormatPicked = Boolean(record.inputFormatPicked);
+      this.outputFormatPicked = Boolean(record.outputFormatPicked);
+      this.docIdentifier = record.docIdentifier || '';
+      this.tmsScheme = record.tmsScheme || '';
       this.nameTouched = true;
       this.inputDefinition = { ...emptyDefinition(), ...(record.inputDefinition || {}), activity: null, pendingFileName: '' };
       this.outputDefinition = { ...emptyDefinition(), ...(record.outputDefinition || {}), activity: null, pendingFileName: '' };
