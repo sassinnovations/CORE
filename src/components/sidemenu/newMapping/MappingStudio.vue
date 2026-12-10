@@ -29,9 +29,9 @@
         />
       </div>
       <button v-if="tab !== 'compose'" type="button" class="new-map" @click="requestNewMap">New mapping</button>
-      <button type="button" class="direction" @click="direction = direction === 'out' ? 'in' : 'out'">
+      <button type="button" class="direction" @click="toggleDirection">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h8M8 5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        {{ direction === 'out' ? 'Outbound' : 'Inbound' }}
+        {{ store.mappingDirection === 'out' ? 'Outbound' : 'Inbound' }}
       </button>
       <datalist id="studio-partners">
         <option v-for="partner in partnerOptions" :key="partnerKey(partner)" :value="partner.PartnerName" />
@@ -308,7 +308,6 @@ const store = useNewMappingStore();
 const tab = ref(store.view === 'edit' ? 'compose' : 'configure');
 const filesOpen = ref(true);
 const buildOpen = ref(false);
-const direction = ref('out');
 const definitionFormats = ['XML', 'X12', 'JSON', 'CSV', 'Flat File', 'EDIFACT', 'IDoc', 'HL7', 'TXT', 'Other'];
 const tmsSchemes = [
   { code: '204', name: 'Load Tender' },
@@ -361,10 +360,14 @@ const inputFormatLabel = computed(() => inputFormat.value || '—');
 const outputFormatLabel = computed(() => outputFormat.value || '—');
 const previewDefinition = computed(() => (preview.value === 'output' ? store.outputDefinition : store.inputDefinition));
 
+function toggleDirection() {
+  store.setMappingDirection(store.mappingDirection === 'out' ? 'in' : 'out');
+}
+
 onMounted(async () => {
   const names = `${store.inputDefinition.fileName} ${store.outputDefinition.fileName}`.toLowerCase();
-  if (names.includes('inbound')) direction.value = 'in';
-  else if (names.includes('outbound')) direction.value = 'out';
+  if (names.includes('inbound')) store.mappingDirection = 'in';
+  else if (names.includes('outbound')) store.mappingDirection = 'out';
   restoreDefinitionFormats();
   try {
     const catalog = await fetchPartnerCatalog();

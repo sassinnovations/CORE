@@ -26,6 +26,7 @@ export const storageKeys = {
   partnerInput: (fileName) => `mirth-input/partner-input/${fileName}`,
   certificate: (containerName, fileName) => `mirth-input/${containerName}/${fileName}`,
   mappingFile: (fileName) => `mirth-input/${fileName}`,
+  mappingDefinition: (fileName) => `mirth-input/mappings/${fileName}`,
   incidentAttachment: (fileName) => `mirth-output/Typing_Error/${fileName}`,
 }
 

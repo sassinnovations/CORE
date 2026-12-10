@@ -71,10 +71,12 @@ const saveLabel = computed(() => {
   if (!props.isDirty && props.lastSavedAt) return 'Saved';
   return 'Save';
 });
-const showLocalSave = computed(() => props.saveStatus === 'error' && props.saveErrorMode === 'remote');
+const showLocalSave = computed(() => props.saveStatus === 'error' && (props.saveErrorMode === 'remote' || props.saveErrorMode === 's3'));
 const saveDetail = computed(() => {
   if (props.saveStatus === 'error') return props.saveError;
   if (props.saveStatus === 'saving') return 'Saving the mapping…';
+  if (!props.isDirty && props.lastSavedAt && props.saveMode === 's3-updated') return `Updated in S3 ${formatWhen(props.lastSavedAt)}`;
+  if (!props.isDirty && props.lastSavedAt && props.saveMode === 's3-created') return `Saved to S3 ${formatWhen(props.lastSavedAt)}`;
   if (!props.isDirty && props.lastSavedAt && props.saveMode === 'remote') return `Saved to server ${formatWhen(props.lastSavedAt)}`;
   if (!props.isDirty && props.lastSavedAt) return `Saved on this browser ${formatWhen(props.lastSavedAt)}`;
   if (props.isDirty) return 'Unsaved changes';

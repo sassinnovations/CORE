@@ -29,6 +29,7 @@ import {
   saveMappingRecord,
   writeSessionSnapshot
 } from '@/services/mapping/mappingPersistenceService';
+import { saveMappingFile } from '@/services/mapping/mappingFileStore';
 
 const hydrated = hydrateSession(readSessionSnapshot());
 const uploadTokens = { input: 0, output: 0 };
@@ -88,12 +89,23 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.persistSession();
     },
     setMappingContext({ partnerName, partnerGsId, transactionCode }) {
-      this.partnerName = partnerName;
+      const nextPartner = partnerName;
+      const nextTransaction = transactionCode;
+      const partnerChanged = String(this.partnerName || '') !== String(nextPartner || '');
+      const transactionChanged = String(this.transactionCode || '') !== String(nextTransaction || '');
+      this.partnerName = nextPartner;
       this.partnerGsId = partnerGsId ?? '';
-      this.transactionCode = transactionCode;
+      this.transactionCode = nextTransaction;
+      if (partnerChanged || transactionChanged) this.storageKey = '';
       if (!this.nameTouched && this.partnerName.trim() && this.transactionCode.trim()) {
         this.mappingName = `${this.partnerName.trim()} ${this.transactionCode.trim()}`;
       }
+      this.isDirty = true;
+      this.saveStatus = this.saveStatus === 'saved' ? 'idle' : this.saveStatus;
+      this.persistSession();
+    },
+    setMappingDirection(direction) {
+      this.mappingDirection = direction === 'in' ? 'in' : 'out';
       this.isDirty = true;
       this.saveStatus = this.saveStatus === 'saved' ? 'idle' : this.saveStatus;
       this.persistSession();
@@ -106,6 +118,7 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.partnerName = next.partnerName;
       this.partnerGsId = next.partnerGsId;
       this.transactionCode = next.transactionCode;
+      this.mappingDirection = next.mappingDirection;
       this.sourceFormat = next.sourceFormat;
       this.targetFormat = next.targetFormat;
       this.sourceX12Version = next.sourceX12Version;
@@ -120,6 +133,7 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.tmsScheme = next.tmsScheme;
       this.nameTouched = next.nameTouched;
       this.savedId = next.savedId;
+      this.storageKey = next.storageKey;
       this.isDirty = next.isDirty;
       this.lastSavedAt = next.lastSavedAt;
       this.saveMode = next.saveMode;
@@ -364,6 +378,7 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
         partnerName: String(this.partnerName || '').trim(),
         partnerGsId: String(this.partnerGsId || '').trim(),
         transactionCode: String(this.transactionCode || '').trim(),
+        mappingDirection: this.mappingDirection === 'in' ? 'in' : 'out',
         sourceFormat: this.sourceFormat || '',
         targetFormat: this.targetFormat || '',
         sourceX12Version: this.sourceX12Version || '',
@@ -376,14 +391,46 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
         outputFormatPicked: Boolean(this.outputFormatPicked),
         docIdentifier: String(this.docIdentifier || '').trim(),
         tmsScheme: this.tmsScheme || '',
+        storageKey: this.storageKey || '',
         savedAt: new Date().toISOString(),
         inputDefinition: { ...this.inputDefinition, activity: null, progress: 0, pendingFileName: '' },
         outputDefinition: { ...this.outputDefinition, activity: null, progress: 0, pendingFileName: '' },
         mappings: this.mappings,
         defaultSchema: this.defaultSchema || emptyDefaultSchema()
       };
-      const result = await saveMappingRecord(record, options);
-      if (!result.ok) {
+      if (!record.name) {
+        this.saveStatus = 'error';
+        this.saveError = 'Enter a mapping name before saving.';
+        this.saveErrorMode = '';
+        return { ok: false, mode: 'client', error: this.saveError };
+      }
+      if (!record.partnerName || !record.transactionCode) {
+        this.saveStatus = 'error';
+        this.saveError = 'Choose a partner and transaction before saving to S3.';
+        this.saveErrorMode = '';
+        return { ok: false, mode: 'client', error: this.saveError };
+      }
+      if (!record.inputDefinition?.schema && !record.outputDefinition?.schema) {
+        this.saveStatus = 'error';
+        this.saveError = 'Upload an input definition or an output definition before saving.';
+        this.saveErrorMode = '';
+        return { ok: false, mode: 'client', error: this.saveError };
+      }
+      let existed = false;
+      if (!options.forceClient) {
+        try {
+          const stored = await saveMappingFile(record);
+          record.storageKey = stored.key;
+          existed = stored.existed;
+        } catch (error) {
+          this.saveStatus = 'error';
+          this.saveError = error?.message || 'The mapping could not be saved to S3.';
+          this.saveErrorMode = 's3';
+          return { ok: false, mode: 's3', error: this.saveError };
+        }
+      }
+      const result = await saveMappingRecord(record, { ...options, forceClient: true });
+      if (!result.ok && options.forceClient) {
         this.saveStatus = 'error';
         this.saveError = result.error || 'Save failed.';
         this.saveErrorMode = result.mode || '';
@@ -391,16 +438,18 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       }
       this.saveErrorMode = '';
       this.savedId = record.id;
+      this.storageKey = record.storageKey || '';
+      if (!result.ok) this.persistenceWarning = 'Saved in S3. The browser copy could not be updated.';
       this.nameTouched = true;
       this.lastSavedAt = record.savedAt;
-      this.saveMode = result.mode;
+      this.saveMode = options.forceClient ? 'client' : (existed ? 's3-updated' : 's3-created');
       this.isDirty = false;
       this.saveStatus = 'saved';
       this.saveError = '';
       if (result.warning) this.persistenceWarning = result.warning;
       this.refreshSavedList();
       this.persistSession();
-      return result;
+      return { ok: true, mode: this.saveMode, storageKey: this.storageKey };
     },
     loadSaved(id) {
       const record = getSavedMapping(id);
@@ -410,6 +459,7 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.partnerName = record.partnerName || '';
       this.partnerGsId = record.partnerGsId || '';
       this.transactionCode = record.transactionCode || '';
+      this.mappingDirection = record.mappingDirection === 'in' ? 'in' : 'out';
       this.sourceFormat = record.sourceFormat || '';
       this.targetFormat = record.targetFormat || '';
       this.sourceX12Version = record.sourceX12Version || '';
@@ -423,6 +473,7 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.docIdentifier = record.docIdentifier || '';
       this.tmsScheme = record.tmsScheme || '';
       this.nameTouched = true;
+      this.storageKey = record.storageKey || '';
       this.inputDefinition = { ...emptyDefinition(), ...(record.inputDefinition || {}), activity: null, pendingFileName: '' };
       this.outputDefinition = { ...emptyDefinition(), ...(record.outputDefinition || {}), activity: null, pendingFileName: '' };
       this.defaultSchema = { ...emptyDefaultSchema(), ...(record.defaultSchema || {}) };
@@ -432,7 +483,7 @@ export const useNewMappingStore = defineStore('NewMappingStore', {
       this.saveError = '';
       this.saveErrorMode = '';
       this.lastSavedAt = record.savedAt || null;
-      this.saveMode = 'client';
+      this.saveMode = record.storageKey ? 's3-updated' : 'client';
       this.selectedSourceId = null;
       this.selectedTargetId = null;
       this.selectedMappingId = null;

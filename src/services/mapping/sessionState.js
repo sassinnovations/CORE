@@ -37,6 +37,7 @@ export function emptySession() {
     partnerName: '',
     partnerGsId: '',
     transactionCode: '',
+    mappingDirection: 'out',
     sourceFormat: '',
     targetFormat: '',
     sourceX12Version: '',
@@ -51,6 +52,7 @@ export function emptySession() {
     tmsScheme: '',
     nameTouched: false,
     savedId: null,
+    storageKey: '',
     isDirty: false,
     lastSavedAt: null,
     saveMode: null,
@@ -166,14 +168,22 @@ export function hydrateSession(data) {
   session.partnerName = data.partnerName || '';
   session.partnerGsId = data.partnerGsId || '';
   session.transactionCode = data.transactionCode || '';
+  session.mappingDirection = data.mappingDirection === 'in' ? 'in' : 'out';
   session.sourceFormat = data.sourceFormat || '';
   session.targetFormat = data.targetFormat || '';
   session.sourceX12Version = data.sourceX12Version || '';
   session.targetX12Version = data.targetX12Version || '';
+  session.inputFormat = data.inputFormat || '';
+  session.outputFormat = data.outputFormat || '';
+  session.inputX12Version = data.inputX12Version || '';
+  session.outputX12Version = data.outputX12Version || '';
+  session.inputFormatPicked = Boolean(data.inputFormatPicked);
+  session.outputFormatPicked = Boolean(data.outputFormatPicked);
   session.docIdentifier = data.docIdentifier || '';
   session.tmsScheme = data.tmsScheme || '';
   session.nameTouched = Boolean(data.nameTouched);
   session.savedId = data.savedId || null;
+  session.storageKey = data.storageKey || '';
   session.isDirty = Boolean(data.isDirty);
   session.lastSavedAt = data.lastSavedAt || null;
   session.saveMode = data.saveMode || null;
@@ -194,6 +204,7 @@ export function sessionPayload(state) {
     partnerName: state.partnerName,
     partnerGsId: state.partnerGsId,
     transactionCode: state.transactionCode,
+    mappingDirection: state.mappingDirection === 'in' ? 'in' : 'out',
     sourceFormat: state.sourceFormat || '',
     targetFormat: state.targetFormat || '',
     sourceX12Version: state.sourceX12Version || '',
@@ -202,6 +213,7 @@ export function sessionPayload(state) {
     tmsScheme: state.tmsScheme || '',
     nameTouched: state.nameTouched,
     savedId: state.savedId,
+    storageKey: state.storageKey || '',
     isDirty: state.isDirty,
     lastSavedAt: state.lastSavedAt,
     inputFormat: state.inputFormat || '',
