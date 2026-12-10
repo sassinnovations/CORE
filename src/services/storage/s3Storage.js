@@ -30,12 +30,12 @@ export const storageKeys = {
   incidentAttachment: (fileName) => `mirth-output/Typing_Error/${fileName}`,
 }
 
-export async function putObject(key, body) {
+export async function putObject(key, body, contentType) {
   const endpoint = new URL(uploadUrl())
   endpoint.searchParams.set('key', key)
   const response = await fetch(endpoint.toString(), {
     method: 'POST',
-    headers: { 'Content-Type': 'text/plain' },
+    headers: { 'Content-Type': contentType || 'application/octet-stream' },
     body: body || '',
   })
   const text = await response.text()
